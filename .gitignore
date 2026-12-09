@@ -33,6 +33,9 @@ migrate_working_dir/
 /build/
 /coverage/
 
+# Variables de entorno (contienen credenciales de Supabase - no subir)
+env.json
+
 # Symbolication related
 app.*.symbols
 

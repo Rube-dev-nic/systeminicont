@@ -869,14 +869,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.9.2"
-  print_bluetooth:
-    dependency: "direct main"
-    description:
-      name: print_bluetooth
-      sha256: "4cfd6a9291596b037662eec4b2b3670b7e122770815dc798abf8301d5d5ca2de"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.0.7"
   provider:
     dependency: "direct main"
     description:
@@ -925,14 +917,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.5.0"
-  rxdart:
-    dependency: transitive
-    description:
-      name: rxdart
-      sha256: "0c7c0cedd93788d996e33041ffecda924cc54389199cde4e6a34b440f50044cb"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.27.7"
   share_plus:
     dependency: "direct main"
     description:
