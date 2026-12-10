@@ -55,6 +55,7 @@ dependencies:
   uuid: ^4.6.0
   url_launcher: ^6.3.3
   mocktail: ^1.0.5
+  print_bluetooth_thermal: ^1.2.5
 
 dev_dependencies:
   flutter_test:

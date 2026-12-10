@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:go_router/go_router.dart';
 import 'package:system_inicont/core/errors/manejo_errores.dart';
+import 'package:system_inicont/core/router/rutas.dart';
 import 'package:system_inicont/core/theme/app_colors.dart';
 import 'package:system_inicont/features/auth/data/auth_repository.dart';
 
@@ -87,6 +89,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Text('Entrar'),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => context.go(Rutas.registro),
+                  child: const Text('¿No tienes cuenta? Crear cuenta'),
                 ),
               ],
             ),
