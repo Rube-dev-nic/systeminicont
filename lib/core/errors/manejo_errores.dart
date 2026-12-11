@@ -5,11 +5,14 @@ String mensajeDeError(Object error) {
   if (error is AuthException) return _traducirAuth(error.message);
   if (error is PostgrestException) {
     if (error.code == '42501') {
-      return 'No tienes permiso para esta acción, o tu licencia no permite escribir.';
+      return 'No tienes permiso para esta acción. Verifica que tu rol tenga permiso de configuración.';
     }
     return error.message;
   }
-  return 'Ocurrió un error inesperado.';
+  if (error is Exception) {
+    return error.toString();
+  }
+  return 'Ocurrió un error inesperado: $error';
 }
 
 String _traducirAuth(String mensaje) {

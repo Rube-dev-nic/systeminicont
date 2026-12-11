@@ -12,6 +12,7 @@ class InicontApp extends ConsumerWidget {
       title: 'Inicont',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.claro,
+      themeMode: ThemeMode.light,
       routerConfig: ref.watch(routerProvider),
     );
   }

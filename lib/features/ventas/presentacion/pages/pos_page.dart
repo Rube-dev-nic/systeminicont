@@ -1,25 +1,84 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:system_inicont/core/widgets/pop_scope_wrapper.dart';
 import 'package:system_inicont/features/auth/data/auth_repository.dart';
 
-/// Pantalla provisional: confirma que el login funciona.
-/// Aquí construiremos el punto de venta más adelante.
+/// Pantalla de Punto de Venta con menú de navegación.
 class PosPage extends ConsumerWidget {
   const PosPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Punto de venta'),
-        actions: [
-          TextButton(
-            onPressed: () => ref.read(authRepositoryProvider).cerrarSesion(),
-            child: const Text('Salir'),
+    return PopScopeWrapper(
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Punto de venta'),
+          actions: [
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.menu),
+              tooltip: 'Menú',
+              itemBuilder: (context) => [
+                const PopupMenuItem(
+                  value: 'usuarios',
+                  child: Row(
+                    children: [
+                      Icon(Icons.people),
+                      SizedBox(width: 8),
+                      Text('Usuarios del negocio'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'roles',
+                  child: Row(
+                    children: [
+                      Icon(Icons.work_outline),
+                      SizedBox(width: 8),
+                      Text('Roles y permisos'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'salir',
+                  child: Row(
+                    children: [
+                      Icon(Icons.logout),
+                      SizedBox(width: 8),
+                      Text('Cerrar sesión'),
+                    ],
+                  ),
+                ),
+              ],
+              onSelected: (value) async {
+                if (value == 'salir') {
+                  await ref.read(authRepositoryProvider).cerrarSesion();
+                  if (context.mounted) context.go('/login');
+                } else if (value == 'usuarios') {
+                  if (context.mounted) context.push('/usuarios');
+                } else if (value == 'roles') {
+                  if (context.mounted) context.push('/usuarios/roles');
+                }
+              },
+            ),
+          ],
+        ),
+        body: const Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.point_of_sale, size: 80, color: Colors.grey),
+              SizedBox(height: 16),
+              Text('Punto de venta'),
+              SizedBox(height: 8),
+              Text(
+                'Aquí se construirá el punto de venta',
+                style: TextStyle(color: Colors.grey),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
-      body: const Center(child: Text('Sesión iniciada. Aquí irá el punto de venta.')),
     );
   }
 }

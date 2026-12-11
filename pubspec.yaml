@@ -57,6 +57,7 @@ dependencies:
   mocktail: ^1.0.5
   print_bluetooth_thermal: ^1.2.5
 
+  material_ui: any
 dev_dependencies:
   flutter_test:
     sdk: flutter

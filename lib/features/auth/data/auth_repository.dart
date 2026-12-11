@@ -19,12 +19,27 @@ class AuthRepository {
     required String nombre,
     required String negocio,
   }) async {
-    final respuesta = await _db.auth.signUp(
-      email: correo,
-      password: clave,
-      data: {'nombre': nombre, 'organizacion': negocio},
-    );
-    return respuesta.session != null;
+    try {
+      print('🔐 Intentando registrar: $correo');
+      final respuesta = await _db.auth.signUp(
+        email: correo,
+        password: clave,
+        data: {
+          'nombre': nombre,
+          'organizacion': negocio,
+        },
+      );
+      print('✅ Respuesta Supabase: session=${respuesta.session != null}, user=${respuesta.user?.id}');
+      // Si respuesta.session es null, Supabase requiere confirmación de correo
+      return respuesta.session != null;
+    } on AuthException catch (e) {
+      print('❌ AuthException: ${e.message} (código: ${e.code})');
+      throw Exception('Supabase: ${e.message}');
+    } catch (e, stackTrace) {
+      print('❌ Error inesperado: $e');
+      print('📋 Stack: $stackTrace');
+      throw Exception('Error al registrar: $e');
+    }
   }
 
   Future<void> recuperarClave(String correo) => _db.auth.resetPasswordForEmail(correo);

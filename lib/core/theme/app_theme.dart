@@ -22,7 +22,9 @@ class AppTheme {
           backgroundColor: AppColors.verde,
           foregroundColor: Colors.white,
           minimumSize: const Size(44, 48),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
