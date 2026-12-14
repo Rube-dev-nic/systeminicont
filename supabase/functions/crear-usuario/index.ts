@@ -60,6 +60,12 @@ Deno.serve(async (request) => {
     return jsonResponse(400, { error: "El cuerpo de la solicitud no es JSON válido" });
   }
 
+  const accion = text(payload.accion) || "crear";
+  if (!["crear", "obtener", "actualizar"].includes(accion)) {
+    return jsonResponse(400, { error: "Acción no válida" });
+  }
+
+  const usuarioId = text(payload.usuarioId);
   const nombre = text(payload.nombre);
   const correo = text(payload.correo).toLowerCase();
   const clave = typeof payload.clave === "string" ? payload.clave : "";
@@ -67,10 +73,13 @@ Deno.serve(async (request) => {
   const telefono = text(payload.telefono) || null;
   const sucursalId = text(payload.sucursalId) || null;
 
-  if (!nombre || !correo || !rolId || clave.length < 8) {
+  if (accion === "crear" && (!nombre || !correo || !rolId || clave.length < 8)) {
     return jsonResponse(400, {
       error: "Completa nombre, correo, rol y una contraseña de al menos 8 caracteres",
     });
+  }
+  if (accion !== "crear" && !usuarioId) {
+    return jsonResponse(400, { error: "Falta el identificador del usuario" });
   }
 
   const { data: perfilAdmin, error: perfilAdminError } = await admin
@@ -102,7 +111,7 @@ Deno.serve(async (request) => {
 
   const roleIds = [...new Set((rolesAdmin ?? []).map((row) => row.rol_id as string))];
   if (roleIds.length === 0) {
-    return jsonResponse(403, { error: "No tienes permiso para crear usuarios" });
+    return jsonResponse(403, { error: "No tienes permisos para gestionar usuarios" });
   }
 
   const { data: rolePermissions, error: rolePermissionsError } = await admin
@@ -119,21 +128,56 @@ Deno.serve(async (request) => {
     ...new Set((rolePermissions ?? []).map((row) => row.permiso_id as string)),
   ];
   if (permissionIds.length === 0) {
-    return jsonResponse(403, { error: "No tienes permiso para crear usuarios" });
+    return jsonResponse(403, { error: "No tienes permisos para gestionar usuarios" });
   }
+  const accionPermiso = accion === "crear" ? "crear" : "editar";
   const { data: createPermission, error: createPermissionError } = await admin
     .from("permisos")
     .select("id")
     .in("id", permissionIds)
     .eq("modulo", "usuarios")
-    .eq("accion", "crear")
+    .eq("accion", accionPermiso)
     .limit(1);
   if (createPermissionError) {
-    console.error("No se pudo validar el permiso usuarios/crear", createPermissionError);
+    console.error(
+      `No se pudo validar el permiso usuarios/${accionPermiso}`,
+      createPermissionError,
+    );
     return jsonResponse(500, { error: "No se pudieron validar tus permisos" });
   }
   if (!createPermission?.length) {
-    return jsonResponse(403, { error: "No tienes permiso para crear usuarios" });
+    return jsonResponse(403, {
+      error: `No tienes permiso para ${accionPermiso} usuarios`,
+    });
+  }
+
+  if (accion === "obtener") {
+    const { data: perfilObjetivo, error: perfilObjetivoError } = await admin
+      .from("perfiles")
+      .select("id")
+      .eq("id", usuarioId)
+      .eq("organizacion_id", organizacionId)
+      .maybeSingle();
+    if (perfilObjetivoError) {
+      console.error("No se pudo validar el usuario solicitado", perfilObjetivoError);
+      return jsonResponse(500, { error: "No se pudo consultar el usuario" });
+    }
+    if (!perfilObjetivo) {
+      return jsonResponse(404, {
+        error: "Usuario no encontrado en esta organización",
+      });
+    }
+
+    const { data: authUser, error: authUserError } = await admin.auth.admin
+      .getUserById(usuarioId);
+    if (authUserError || !authUser.user) {
+      console.error("No se pudo consultar el correo del usuario", authUserError);
+      return jsonResponse(500, {
+        error: "No se pudo consultar el correo del usuario",
+      });
+    }
+
+    return jsonResponse(200, { correo: authUser.user.email ?? "" });
   }
 
   const { data: rol, error: rolError } = await admin
@@ -163,6 +207,88 @@ Deno.serve(async (request) => {
     }
   }
 
+  if (accion === "actualizar") {
+    if (!nombre || !correo || !rolId) {
+      return jsonResponse(400, {
+        error: "Completa nombre, correo y rol",
+      });
+    }
+
+    const { data: perfilObjetivo, error: perfilObjetivoError } = await admin
+      .from("perfiles")
+      .select("id")
+      .eq("id", usuarioId)
+      .eq("organizacion_id", organizacionId)
+      .maybeSingle();
+    if (perfilObjetivoError) {
+      console.error("No se pudo validar el usuario solicitado", perfilObjetivoError);
+      return jsonResponse(500, { error: "No se pudo validar el usuario" });
+    }
+    if (!perfilObjetivo) {
+      return jsonResponse(404, {
+        error: "Usuario no encontrado en esta organización",
+      });
+    }
+
+    const { data: authUser, error: authUserError } = await admin.auth.admin
+      .getUserById(usuarioId);
+    if (authUserError || !authUser.user) {
+      console.error("No se pudo consultar el usuario de Auth", authUserError);
+      return jsonResponse(500, { error: "No se pudo actualizar el correo" });
+    }
+
+    const { error: updateAuthError } = await admin.auth.admin.updateUserById(
+      usuarioId,
+      {
+        email: correo,
+        email_confirm: true,
+        user_metadata: {
+          ...authUser.user.user_metadata,
+          nombre,
+        },
+      },
+    );
+    if (updateAuthError) {
+      console.error("No se pudo actualizar el correo en Auth", updateAuthError);
+      return jsonResponse(400, { error: updateAuthError.message });
+    }
+
+    const { error: profileUpdateError } = await admin
+      .from("perfiles")
+      .update({ nombre, telefono })
+      .eq("id", usuarioId)
+      .eq("organizacion_id", organizacionId);
+    if (profileUpdateError) {
+      console.error("No se pudo actualizar el perfil", profileUpdateError);
+      return jsonResponse(500, {
+        error: "No se pudo actualizar el perfil del usuario",
+      });
+    }
+
+    const { error: deleteRolesError } = await admin
+      .from("usuario_roles")
+      .delete()
+      .eq("usuario_id", usuarioId)
+      .eq("organizacion_id", organizacionId);
+    if (deleteRolesError) {
+      console.error("No se pudo actualizar el rol del usuario", deleteRolesError);
+      return jsonResponse(500, { error: "No se pudo actualizar el rol del usuario" });
+    }
+
+    const { error: assignRoleError } = await admin.from("usuario_roles").insert({
+      organizacion_id: organizacionId,
+      usuario_id: usuarioId,
+      rol_id: rolId,
+      sucursal_id: sucursalId,
+    });
+    if (assignRoleError) {
+      console.error("No se pudo asignar el nuevo rol", assignRoleError);
+      return jsonResponse(500, { error: "No se pudo asignar el nuevo rol" });
+    }
+
+    return jsonResponse(200, { userId: usuarioId });
+  }
+
   const { data: created, error: createUserError } = await admin.auth.admin
     .createUser({
       email: correo,
@@ -181,21 +307,69 @@ Deno.serve(async (request) => {
   try {
     const { data: perfilNuevo, error: perfilNuevoError } = await admin
       .from("perfiles")
-      .select("id")
+      .select("id, organizacion_id")
       .eq("id", created.user.id)
-      .eq("organizacion_id", organizacionId)
       .maybeSingle();
     if (perfilNuevoError) throw perfilNuevoError;
-    if (!perfilNuevo) {
-      throw new Error("El trigger trg_nuevo_usuario no creó el perfil del usuario");
-    }
+    if (perfilNuevo && perfilNuevo.organizacion_id !== organizacionId) {
+      const organizacionAnterior = text(perfilNuevo.organizacion_id);
+      if (!organizacionAnterior) {
+        throw new Error("El perfil nuevo no tiene una organización válida");
+      }
 
-    const { error: updateProfileError } = await admin
-      .from("perfiles")
-      .update({ telefono })
-      .eq("id", created.user.id)
-      .eq("organizacion_id", organizacionId);
-    if (updateProfileError) throw updateProfileError;
+      const { error: deleteRolesError } = await admin
+        .from("usuario_roles")
+        .delete()
+        .eq("usuario_id", created.user.id)
+        .eq("organizacion_id", organizacionAnterior);
+      if (deleteRolesError) throw deleteRolesError;
+
+      const { data: perfilReasignado, error: moveProfileError } = await admin
+        .from("perfiles")
+        .update({
+          organizacion_id: organizacionId,
+          nombre,
+          telefono,
+        })
+        .eq("id", created.user.id)
+        .eq("organizacion_id", organizacionAnterior)
+        .select("id")
+        .maybeSingle();
+      if (moveProfileError) throw moveProfileError;
+      if (!perfilReasignado) {
+        throw new Error("No se pudo mover el perfil a la organización correcta");
+      }
+
+      const { error: metadataError } = await admin.auth.admin.updateUserById(
+        created.user.id,
+        {
+          app_metadata: {
+            ...created.user.app_metadata,
+            organizacion_id: organizacionId,
+          },
+        },
+      );
+      if (metadataError) throw metadataError;
+      console.warn(
+        "El perfil del usuario fue corregido a la organización del administrador",
+      );
+    } else if (perfilNuevo) {
+      const { error: updateProfileError } = await admin
+        .from("perfiles")
+        .update({ telefono })
+        .eq("id", created.user.id)
+        .eq("organizacion_id", organizacionId);
+      if (updateProfileError) throw updateProfileError;
+    } else {
+      console.warn("El trigger no creó el perfil; se insertará desde la función");
+      const { error: insertProfileError } = await admin.from("perfiles").insert({
+        id: created.user.id,
+        organizacion_id: organizacionId,
+        nombre,
+        telefono,
+      });
+      if (insertProfileError) throw insertProfileError;
+    }
 
     const { error: assignRoleError } = await admin.from("usuario_roles").insert({
       organizacion_id: organizacionId,

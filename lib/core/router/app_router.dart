@@ -12,6 +12,15 @@ import 'package:system_inicont/features/usuarios/presentacion/pages/roles_page.d
 import 'package:system_inicont/features/usuarios/presentacion/pages/usuario_form_page.dart';
 import 'package:system_inicont/features/usuarios/presentacion/pages/usuarios_page.dart';
 import 'package:system_inicont/features/ventas/presentacion/pages/pos_page.dart';
+import 'package:system_inicont/features/productos/presentacion/pages/categorias_page.dart';
+import 'package:system_inicont/features/productos/presentacion/pages/categoria_form_page.dart';
+import 'package:system_inicont/features/productos/presentacion/pages/proveedores_page.dart';
+import 'package:system_inicont/features/productos/presentacion/pages/proveedor_form_page.dart';
+import 'package:system_inicont/features/productos/presentacion/pages/productos_page.dart';
+import 'package:system_inicont/features/productos/presentacion/pages/producto_form_page.dart';
+import 'package:system_inicont/features/productos/presentacion/pages/producto_detalle_page.dart';
+import 'package:system_inicont/features/productos/data/models/categoria.dart';
+import 'package:system_inicont/features/productos/data/models/proveedor.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final db = ref.watch(supabaseProvider);
@@ -71,6 +80,53 @@ final routerProvider = Provider<GoRouter>((ref) {
           final id = state.pathParameters['id'] ?? '';
           final nombre = state.uri.queryParameters['nombre'] ?? 'Rol';
           return MatrizPermisosPage(rolId: id, rolNombre: nombre);
+        },
+      ),
+      // Rutas de Productos
+      GoRoute(
+        path: '/productos',
+        builder: (context, state) => const ProductosPage(),
+      ),
+      GoRoute(
+        path: '/productos/nuevo',
+        builder: (context, state) => const ProductoFormPage(),
+      ),
+      GoRoute(
+        path: '/productos/:id/editar',
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? '';
+          return ProductoFormPage(productoId: id);
+        },
+      ),
+      GoRoute(
+        path: '/productos/:id',
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? '';
+          return ProductoDetallePage(productoId: id);
+        },
+      ),
+      // Rutas de Categorías
+      GoRoute(
+        path: '/productos/categorias',
+        builder: (context, state) => const CategoriasPage(),
+      ),
+      GoRoute(
+        path: '/productos/categorias/nuevo',
+        builder: (context, state) {
+          final categoria = state.extra as Categoria?;
+          return CategoriaFormPage(categoria: categoria);
+        },
+      ),
+      // Rutas de Proveedores
+      GoRoute(
+        path: '/productos/proveedores',
+        builder: (context, state) => const ProveedoresPage(),
+      ),
+      GoRoute(
+        path: '/productos/proveedores/nuevo',
+        builder: (context, state) {
+          final proveedor = state.extra as Proveedor?;
+          return ProveedorFormPage(proveedor: proveedor);
         },
       ),
     ],

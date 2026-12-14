@@ -20,6 +20,36 @@ class PosPage extends ConsumerWidget {
               tooltip: 'Menú',
               itemBuilder: (context) => [
                 const PopupMenuItem(
+                  value: 'productos',
+                  child: Row(
+                    children: [
+                      Icon(Icons.inventory_2_outlined),
+                      SizedBox(width: 8),
+                      Text('Productos'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'categorias',
+                  child: Row(
+                    children: [
+                      Icon(Icons.category_outlined),
+                      SizedBox(width: 8),
+                      Text('Categorías'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'proveedores',
+                  child: Row(
+                    children: [
+                      Icon(Icons.local_shipping_outlined),
+                      SizedBox(width: 8),
+                      Text('Proveedores'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
                   value: 'usuarios',
                   child: Row(
                     children: [
@@ -58,6 +88,12 @@ class PosPage extends ConsumerWidget {
                   if (context.mounted) context.push('/usuarios');
                 } else if (value == 'roles') {
                   if (context.mounted) context.push('/usuarios/roles');
+                } else if (value == 'productos') {
+                  if (context.mounted) context.push('/productos');
+                } else if (value == 'categorias') {
+                  if (context.mounted) context.push('/productos/categorias');
+                } else if (value == 'proveedores') {
+                  if (context.mounted) context.push('/productos/proveedores');
                 }
               },
             ),

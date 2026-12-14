@@ -71,7 +71,15 @@ class _UsuariosPageState extends ConsumerState<UsuariosPage> {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Usuarios del negocio'),
-          leading: const BackButton(),
+          leading: BackButton(
+            onPressed: () {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go('/pos');
+              }
+            },
+          ),
           actions: [
             IconButton(
               icon: const Icon(Icons.add_circle_outline),

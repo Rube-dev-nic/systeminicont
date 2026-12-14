@@ -61,6 +61,7 @@ class _UsuarioFormPageState extends ConsumerState<UsuarioFormPage> {
           .obtenerUsuario(id);
       if (usuario != null && mounted) {
         _nombre.text = usuario.nombre;
+        _correo.text = usuario.correo;
         _telefono.text = usuario.telefono ?? '';
         final rol = _rolesDisponibles.firstWhere(
           (r) => r.nombre == usuario.rolNombre,
@@ -108,6 +109,7 @@ class _UsuarioFormPageState extends ConsumerState<UsuarioFormPage> {
             .actualizarUsuario(
               usuarioId: widget.usuarioId!,
               nombre: _nombre.text.trim(),
+              correo: _correo.text.trim(),
               telefono: _telefono.text.trim().isEmpty
                   ? null
                   : _telefono.text.trim(),

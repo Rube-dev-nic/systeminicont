@@ -80,11 +80,17 @@ class UsuariosRepository {
     if (response == null) return null;
 
     final rolNombre = _obtenerRolNombre(response['usuario_roles']);
+    final correoResponse = await _db.functions.invoke(
+      'crear-usuario',
+      body: {'accion': 'obtener', 'usuarioId': usuarioId},
+    );
+    final correoData = correoResponse.data;
+    final correo = correoData is Map ? correoData['correo'] : null;
 
     return Usuario(
       id: response['id'] ?? '',
       nombre: response['nombre'] ?? '',
-      correo: '',
+      correo: correo is String ? correo : '',
       telefono: response['telefono'],
       rolNombre: rolNombre,
       activo: response['activo'] ?? true,
@@ -101,7 +107,7 @@ class UsuariosRepository {
     String? sucursalId,
     String? telefono,
   }) async {
-    await _db.functions.invoke(
+    final response = await _db.functions.invoke(
       'crear-usuario',
       body: {
         'nombre': nombre,
@@ -112,6 +118,15 @@ class UsuariosRepository {
         'telefono': telefono,
       },
     );
+
+    final data = response.data;
+    final userId = data is Map ? data['userId'] : null;
+    if (response.status != 201 || userId is! String || userId.isEmpty) {
+      throw StateError(
+        'La función crear-usuario respondió, pero no confirmó la creación. '
+        'Verifica que esté desplegado el código completo de la función.',
+      );
+    }
   }
 
   /// Cambia el rol de un usuario.
@@ -145,16 +160,26 @@ class UsuariosRepository {
   Future<void> actualizarUsuario({
     required String usuarioId,
     required String nombre,
+    required String correo,
     required String rolId,
     String? telefono,
     String? sucursalId,
   }) async {
-    await _db
-        .from('perfiles')
-        .update({'nombre': nombre, 'telefono': telefono})
-        .eq('id', usuarioId);
-
-    await cambiarRol(usuarioId, rolId, sucursalId: sucursalId);
+    final response = await _db.functions.invoke(
+      'crear-usuario',
+      body: {
+        'accion': 'actualizar',
+        'usuarioId': usuarioId,
+        'nombre': nombre,
+        'correo': correo,
+        'rolId': rolId,
+        'telefono': telefono,
+        'sucursalId': sucursalId,
+      },
+    );
+    if (response.status != 200) {
+      throw StateError('La función no confirmó la actualización del usuario');
+    }
   }
 
   /// Activa o desactiva un usuario.
