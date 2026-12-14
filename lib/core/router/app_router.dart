@@ -66,17 +66,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const RolesPage(),
       ),
       GoRoute(
-        path: '/usuarios/roles/nuevo',
-        builder: (context, state) => const UsuarioFormPage(),
-      ),
-      GoRoute(
-        path: '/usuarios/roles/:id/editar',
-        builder: (context, state) {
-          final id = state.pathParameters['id'] ?? '';
-          return UsuarioFormPage(usuarioId: id);
-        },
-      ),
-      GoRoute(
         path: '/usuarios/roles/:id/permisos',
         builder: (context, state) {
           final id = state.pathParameters['id'] ?? '';

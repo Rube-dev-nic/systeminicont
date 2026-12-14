@@ -25,7 +25,7 @@ class RolesRepository {
 
     final response = await _db
         .from('roles')
-        .select('id, nombre, descripcion')
+        .select('id, nombre')
         .eq('organizacion_id', orgId)
         .order('nombre');
 
@@ -34,7 +34,7 @@ class RolesRepository {
   }
 
   /// Crea un nuevo rol en la organización.
-  Future<String> crearRol({required String nombre, String? descripcion}) async {
+  Future<String> crearRol({required String nombre}) async {
     final userId = _db.auth.currentUser?.id;
     if (userId == null) throw Exception('Usuario no autenticado');
 
@@ -49,11 +49,7 @@ class RolesRepository {
 
     final response = await _db
         .from('roles')
-        .insert({
-          'organizacion_id': orgId,
-          'nombre': nombre,
-          'descripcion': descripcion,
-        })
+        .insert({'organizacion_id': orgId, 'nombre': nombre})
         .select('id')
         .single();
 
@@ -124,6 +120,7 @@ class RolesRepository {
         .from('usuario_roles')
         .select('id')
         .eq('rol_id', rolId)
+        .limit(1)
         .maybeSingle();
 
     if (usuariosConRol != null) {

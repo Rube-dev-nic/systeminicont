@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:system_inicont/core/errors/manejo_errores.dart';
@@ -60,21 +60,18 @@ class _UsuariosPageState extends ConsumerState<UsuariosPage> {
     }
   }
 
+  Future<void> _abrirFormulario(BuildContext context, String ruta) async {
+    await context.push(ruta);
+    if (mounted) await _cargarUsuarios();
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScopeWrapper(
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Usuarios del negocio'),
-          leading: BackButton(
-            onPressed: () {
-              if (context.canPop()) {
-                context.pop();
-              } else {
-                context.go('/pos');
-              }
-            },
-          ),
+          leading: const BackButton(),
           actions: [
             IconButton(
               icon: const Icon(Icons.add_circle_outline),
@@ -85,6 +82,28 @@ class _UsuariosPageState extends ConsumerState<UsuariosPage> {
         ),
         body: _cargando
             ? const Center(child: CircularProgressIndicator())
+            : _error != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _error!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.error),
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: _cargarUsuarios,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Reintentar'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
             : _usuarios.isEmpty
             ? Center(
                 child: Column(
@@ -158,10 +177,8 @@ class _UsuariosPageState extends ConsumerState<UsuariosPage> {
                           ),
                           IconButton(
                             icon: const Icon(Icons.edit),
-                            onPressed: () => _abrirFormulario(
-                              context,
-                              '/usuarios/${u.id}/editar',
-                            ),
+                            onPressed: () =>
+                                context.go('/usuarios/${u.id}/editar'),
                             tooltip: 'Editar',
                           ),
                         ],
@@ -172,10 +189,5 @@ class _UsuariosPageState extends ConsumerState<UsuariosPage> {
               ),
       ),
     );
-  }
-
-  Future<void> _abrirFormulario(BuildContext context, String ruta) async {
-    await context.push(ruta);
-    if (mounted) await _cargarUsuarios();
   }
 }

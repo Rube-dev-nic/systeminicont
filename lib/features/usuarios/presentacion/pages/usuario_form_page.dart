@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:system_inicont/core/errors/manejo_errores.dart';
@@ -33,10 +33,13 @@ class _UsuarioFormPageState extends ConsumerState<UsuarioFormPage> {
   @override
   void initState() {
     super.initState();
-    _cargarRoles();
-    if (widget.usuarioId != null) {
-      _cargarUsuario(widget.usuarioId!);
-    }
+    _prepararFormulario();
+  }
+
+  Future<void> _prepararFormulario() async {
+    await _cargarRoles();
+    final usuarioId = widget.usuarioId;
+    if (usuarioId != null) await _cargarUsuario(usuarioId);
   }
 
   Future<void> _cargarRoles() async {

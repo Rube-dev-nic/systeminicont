@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:system_inicont/core/errors/manejo_errores.dart';
@@ -59,6 +59,75 @@ class _RolesPageState extends ConsumerState<RolesPage> {
     }
   }
 
+  Future<void> _crearRol() async {
+    final formKey = GlobalKey<FormState>();
+    final nombre = TextEditingController();
+    try {
+      final confirmar = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Crear rol'),
+          content: Form(
+            key: formKey,
+            child: TextFormField(
+              controller: nombre,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Nombre del rol'),
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'Escribe un nombre'
+                  : null,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                if (formKey.currentState!.validate()) {
+                  Navigator.of(dialogContext).pop(true);
+                }
+              },
+              child: const Text('Crear'),
+            ),
+          ],
+        ),
+      );
+      if (confirmar != true || !mounted) return;
+
+      setState(() {
+        _cargando = true;
+        _error = null;
+      });
+      final nombreRol = nombre.text.trim();
+      final rolId = await ref
+          .read(rolesRepositoryProvider)
+          .crearRol(nombre: nombreRol);
+      await _cargarRoles();
+      if (mounted && rolId.isNotEmpty) {
+        await _abrirPermisos(Rol(id: rolId, nombre: nombreRol));
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          _error = mensajeDeError(e);
+        });
+      }
+    } finally {
+      nombre.dispose();
+    }
+  }
+
+  Future<void> _abrirPermisos(Rol rol) async {
+    await context.push(
+      '/usuarios/roles/${rol.id}/permisos?nombre=${Uri.encodeQueryComponent(rol.nombre)}',
+    );
+    if (mounted) await _cargarRoles();
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScopeWrapper(
@@ -77,13 +146,35 @@ class _RolesPageState extends ConsumerState<RolesPage> {
           actions: [
             IconButton(
               icon: const Icon(Icons.add_circle_outline),
-              onPressed: () => context.push('/usuarios/roles/nuevo'),
+              onPressed: _crearRol,
               tooltip: 'Crear rol',
             ),
           ],
         ),
         body: _cargando
             ? const Center(child: CircularProgressIndicator())
+            : _error != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _error!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.error),
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: _cargarRoles,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Reintentar'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
             : _roles.isEmpty
             ? Center(
                 child: Column(
@@ -101,7 +192,7 @@ class _RolesPageState extends ConsumerState<RolesPage> {
                     ),
                     const SizedBox(height: 8),
                     ElevatedButton.icon(
-                      onPressed: () => context.push('/usuarios/roles/nuevo'),
+                      onPressed: _crearRol,
                       icon: const Icon(Icons.add),
                       label: const Text('Crear primer rol'),
                     ),
@@ -140,9 +231,7 @@ class _RolesPageState extends ConsumerState<RolesPage> {
                       children: [
                         IconButton(
                           icon: const Icon(Icons.edit),
-                          onPressed: () => context.push(
-                            '/usuarios/roles/${rol.id}/permisos?nombre=${rol.nombre}',
-                          ),
+                          onPressed: () => _abrirPermisos(rol),
                           tooltip: 'Editar permisos',
                         ),
                         IconButton(
@@ -153,7 +242,7 @@ class _RolesPageState extends ConsumerState<RolesPage> {
                               builder: (_) => AlertDialog(
                                 title: const Text('Eliminar rol'),
                                 content: const Text(
-                                  '¿Estás seguro de eliminar este rol? Los usuarios con este rol perderán sus permisos.',
+                                  '¿Eliminar este rol? Solo se pueden eliminar roles que no estén asignados a usuarios.',
                                 ),
                                 actions: [
                                   TextButton(

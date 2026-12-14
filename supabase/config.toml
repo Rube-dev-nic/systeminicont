@@ -1,0 +1,4 @@
+project_id = "system-inicont"
+
+[functions.crear-usuario]
+verify_jwt = true

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
@@ -43,7 +43,7 @@ class _RegistroPageState extends ConsumerState<RegistroPage> {
       _error = null;
     });
     try {
-      final conSesion = await ref
+      final requiereConfirmacion = await ref
           .read(authRepositoryProvider)
           .registrar(
             correo: _correo.text.trim(),
@@ -51,11 +51,13 @@ class _RegistroPageState extends ConsumerState<RegistroPage> {
             nombre: _nombre.text.trim(),
             negocio: _negocio.text.trim(),
           );
-      if (!conSesion && mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'Cuenta creada. Revisa tu correo para confirmarla y luego inicia sesión.',
+              requiereConfirmacion
+                  ? 'Cuenta creada. Confirma tu correo y luego inicia sesión.'
+                  : 'Cuenta creada. Ahora inicia sesión.',
             ),
           ),
         );
@@ -74,15 +76,7 @@ class _RegistroPageState extends ConsumerState<RegistroPage> {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Crear cuenta'),
-          leading: BackButton(
-            onPressed: () {
-              if (context.canPop()) {
-                context.pop();
-              } else {
-                context.go(Rutas.login);
-              }
-            },
-          ),
+          leading: const BackButton(),
         ),
         body: Center(
           child: SingleChildScrollView(
@@ -101,7 +95,7 @@ class _RegistroPageState extends ConsumerState<RegistroPage> {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'Crea la cuenta de tu negocio',
+                      'Crea la cuenta de administrador',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: AppColors.textoSecundario),
                     ),
@@ -120,6 +114,22 @@ class _RegistroPageState extends ConsumerState<RegistroPage> {
                         labelText: 'Nombre del negocio',
                       ),
                       validator: Validadores.requerido,
+                    ),
+                    const SizedBox(height: 16),
+                    InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Rol de esta cuenta',
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.admin_panel_settings,
+                            color: AppColors.verde,
+                          ),
+                          const SizedBox(width: 8),
+                          const Text('Administrador'),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
@@ -149,6 +159,7 @@ class _RegistroPageState extends ConsumerState<RegistroPage> {
                           ? 'Las contraseñas no coinciden'
                           : null,
                     ),
+                    const SizedBox(height: 24),
                     if (_error != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
@@ -157,7 +168,7 @@ class _RegistroPageState extends ConsumerState<RegistroPage> {
                           style: const TextStyle(color: AppColors.error),
                         ),
                       ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 8),
                     ElevatedButton(
                       onPressed: _cargando ? null : _crearCuenta,
                       child: _cargando

@@ -101,56 +101,17 @@ class UsuariosRepository {
     String? sucursalId,
     String? telefono,
   }) async {
-    final userId = _db.auth.currentUser?.id;
-    if (userId == null) throw Exception('Usuario no autenticado');
-    final sesionAdmin = _db.auth.currentSession;
-    if (sesionAdmin == null) throw Exception('Sesión administrativa no válida');
-
-    // Obtener organización del admin
-    final perfil = await _db
-        .from('perfiles')
-        .select('organizacion_id')
-        .eq('id', userId)
-        .maybeSingle();
-
-    if (perfil == null) throw Exception('No se encontró organización');
-    final orgId = perfil['organizacion_id'];
-    if (orgId == null) throw Exception('Organización no válida');
-
-    // Crear el usuario en Auth sin dejar que cambie la sesión administrativa.
-    AuthResponse authResponse;
-    try {
-      authResponse = await _db.auth.signUp(
-        email: correo,
-        password: clave,
-        data: {'nombre': nombre},
-      );
-    } finally {
-      await _restaurarSesionAdmin(sesionAdmin);
-    }
-
-    if (authResponse.user == null) {
-      throw Exception('No se pudo crear el usuario en Supabase Auth');
-    }
-
-    final nuevoUsuarioId = authResponse.user!.id;
-
-    // 2. Crear perfil en tabla perfiles
-    await _db.from('perfiles').insert({
-      'id': nuevoUsuarioId,
-      'organizacion_id': orgId,
-      'nombre': nombre,
-      'telefono': telefono,
-      'activo': true,
-    });
-
-    // 3. Asignar rol al usuario
-    await _db.from('usuario_roles').insert({
-      'usuario_id': nuevoUsuarioId,
-      'rol_id': rolId,
-      'sucursal_id': sucursalId,
-      'organizacion_id': orgId,
-    });
+    await _db.functions.invoke(
+      'crear-usuario',
+      body: {
+        'nombre': nombre,
+        'correo': correo,
+        'clave': clave,
+        'rolId': rolId,
+        'sucursalId': sucursalId,
+        'telefono': telefono,
+      },
+    );
   }
 
   /// Cambia el rol de un usuario.
@@ -204,14 +165,6 @@ class UsuariosRepository {
   /// Elimina un usuario (desactiva en lugar de borrar para mantener auditoría).
   Future<void> desactivarUsuario(String usuarioId) async {
     await cambiarEstado(usuarioId, false);
-  }
-
-  Future<void> _restaurarSesionAdmin(Session sesionAdmin) async {
-    if (_db.auth.currentSession?.accessToken == sesionAdmin.accessToken) return;
-    await _db.auth.setSession(
-      sesionAdmin.refreshToken ?? '',
-      accessToken: sesionAdmin.accessToken,
-    );
   }
 
   String _obtenerRolNombre(dynamic usuarioRoles) {

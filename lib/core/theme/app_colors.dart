@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Paleta de Inicont (la misma de la guía de estilo del diseño).
 class AppColors {
