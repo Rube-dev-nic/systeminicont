@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:system_inicont/core/errors/manejo_errores.dart';
 import 'package:system_inicont/core/theme/app_colors.dart';
 import 'package:system_inicont/core/widgets/pop_scope_wrapper.dart';
 import 'package:system_inicont/features/productos/data/models/proveedor.dart';
@@ -17,12 +18,56 @@ class _ProveedoresPageState extends ConsumerState<ProveedoresPage> {
   @override
   void initState() {
     super.initState();
-    ref.read(proveedoresProvider.notifier).cargar();
+    _cargarProveedores();
+  }
+
+  Future<void> _cargarProveedores() async {
+    try {
+      await ref.read(proveedoresProvider.notifier).cargar();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
+      }
+    }
   }
 
   Future<void> _abrirFormulario({Proveedor? proveedor}) async {
     await context.push('/productos/proveedores/nuevo', extra: proveedor);
-    if (mounted) ref.read(proveedoresProvider.notifier).cargar();
+    if (mounted) await _cargarProveedores();
+  }
+
+  Future<void> _eliminarProveedor(String id) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Eliminar proveedor'),
+        content: const Text(
+          'Si este proveedor está asociado a productos, se quitará esa '
+          'asociación. ¿Deseas continuar?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true) return;
+
+    try {
+      await ref.read(proveedoresProvider.notifier).eliminar(id);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
+      }
+    }
   }
 
   @override
@@ -89,10 +134,21 @@ class _ProveedoresPageState extends ConsumerState<ProveedoresPage> {
                           Text(p.correo!, style: const TextStyle(fontSize: 12)),
                       ],
                     ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.edit),
-                      onPressed: () => _abrirFormulario(proveedor: p),
-                      tooltip: 'Editar',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.edit),
+                          onPressed: () => _abrirFormulario(proveedor: p),
+                          tooltip: 'Editar',
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          color: AppColors.alerta,
+                          onPressed: () => _eliminarProveedor(p.id),
+                          tooltip: 'Eliminar',
+                        ),
+                      ],
                     ),
                   );
                 },

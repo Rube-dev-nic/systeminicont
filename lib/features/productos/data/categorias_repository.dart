@@ -35,10 +35,12 @@ class CategoriasRepository {
   }
 
   Future<Categoria?> obtenerCategoria(String id) async {
+    final organizacionId = await _organizacionId();
     final response = await _db
         .from('categorias')
-        .select('*')
+        .select('id, nombre, categoria_padre_id')
         .eq('id', id)
+        .eq('organizacion_id', organizacionId)
         .maybeSingle();
     if (response == null) return null;
     return Categoria.fromMap(response);
@@ -52,7 +54,7 @@ class CategoriasRepository {
     await _db.from('categorias').insert({
       'organizacion_id': organizacionId,
       'nombre': nombre.trim(),
-      'categoria_padre_id': categoriaPadreId,
+      'categoria_padre_id': _nullableId(categoriaPadreId),
     });
   }
 
@@ -66,7 +68,7 @@ class CategoriasRepository {
         .from('categorias')
         .update({
           'nombre': nombre.trim(),
-          'categoria_padre_id': categoriaPadreId,
+          'categoria_padre_id': _nullableId(categoriaPadreId),
         })
         .eq('id', id)
         .eq('organizacion_id', organizacionId);
@@ -79,6 +81,11 @@ class CategoriasRepository {
         .delete()
         .eq('id', id)
         .eq('organizacion_id', organizacionId);
+  }
+
+  String? _nullableId(String? value) {
+    final id = value?.trim();
+    return id == null || id.isEmpty ? null : id;
   }
 }
 

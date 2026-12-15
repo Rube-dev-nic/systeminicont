@@ -88,8 +88,8 @@ class ProveedoresRepository {
   }
 
   String? _nullableText(String? value) {
-    final trimmed = value?.trim();
-    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+    final text = value?.trim();
+    return text == null || text.isEmpty ? null : text;
   }
 }
 

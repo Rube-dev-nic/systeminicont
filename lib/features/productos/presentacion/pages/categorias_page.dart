@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:system_inicont/core/errors/manejo_errores.dart';
 import 'package:system_inicont/core/theme/app_colors.dart';
 import 'package:system_inicont/core/widgets/pop_scope_wrapper.dart';
 import 'package:system_inicont/features/productos/data/models/categoria.dart';
@@ -17,12 +18,60 @@ class _CategoriasPageState extends ConsumerState<CategoriasPage> {
   @override
   void initState() {
     super.initState();
-    ref.read(categoriasProvider.notifier).cargar();
+    _cargarCategorias();
+  }
+
+  Future<void> _cargarCategorias() async {
+    try {
+      await ref.read(categoriasProvider.notifier).cargar();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
+      }
+    }
   }
 
   Future<void> _abrirFormulario({Categoria? categoria}) async {
     await context.push('/productos/categorias/nuevo', extra: categoria);
-    if (mounted) ref.read(categoriasProvider.notifier).cargar();
+    if (mounted) await _cargarCategorias();
+  }
+
+  Future<void> _eliminarCategoria(Categoria categoria) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Eliminar categoría'),
+        content: Text(
+          '¿Deseas eliminar "${categoria.nombre}"? No se podrá eliminar si '
+          'tiene productos o subcategorías vinculados.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true) return;
+
+    try {
+      await ref.read(categoriasProvider.notifier).eliminar(categoria.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Categoría eliminada')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
+      }
+    }
   }
 
   @override
@@ -85,10 +134,21 @@ class _CategoriasPageState extends ConsumerState<CategoriasPage> {
                               orElse: () => const Categoria(id: '', nombre: 'categoría desconocida'),
                             ).nombre}',
                           ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.edit),
-                      onPressed: () => _abrirFormulario(categoria: c),
-                      tooltip: 'Editar',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.edit),
+                          onPressed: () => _abrirFormulario(categoria: c),
+                          tooltip: 'Editar',
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          color: AppColors.alerta,
+                          onPressed: () => _eliminarCategoria(c),
+                          tooltip: 'Eliminar',
+                        ),
+                      ],
                     ),
                   );
                 },

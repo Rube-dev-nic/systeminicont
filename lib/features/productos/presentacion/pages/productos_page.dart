@@ -17,8 +17,6 @@ class ProductosPage extends ConsumerStatefulWidget {
 }
 
 class _ProductosPageState extends ConsumerState<ProductosPage> {
-  String? _categoriaSeleccionada;
-
   @override
   void initState() {
     super.initState();
@@ -56,12 +54,6 @@ class _ProductosPageState extends ConsumerState<ProductosPage> {
     final productos = ref.watch(productosProvider);
     final categorias = ref.watch(categoriasProvider);
 
-    final productosFiltrados = _categoriaSeleccionada == null
-        ? productos
-        : productos
-              .where((p) => p.categoriaId == _categoriaSeleccionada)
-              .toList();
-
     return PopScopeWrapper(
       child: Scaffold(
         appBar: AppBar(
@@ -75,133 +67,95 @@ class _ProductosPageState extends ConsumerState<ProductosPage> {
             ),
           ],
         ),
-        body: Column(
-          children: [
-            // Filtro por categoría
-            if (categorias.isNotEmpty)
-              SizedBox(
-                height: 50,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: categorias.length,
-                  itemBuilder: (context, index) {
-                    final c = categorias[index];
-                    final seleccionado = _categoriaSeleccionada == c.id;
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: FilterChip(
-                        label: Text(c.nombre),
-                        selected: seleccionado,
-                        onSelected: (seleccionar) {
-                          setState(() {
-                            _categoriaSeleccionada = seleccionar ? c.id : null;
-                          });
-                        },
-                      ),
-                    );
-                  },
-                ),
-              ),
-            Expanded(
-              child: productosFiltrados.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.inventory_outlined,
-                            size: 64,
-                            color: AppColors.textoSecundario,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            _categoriaSeleccionada == null
-                                ? 'No hay productos registrados'
-                                : 'No hay productos en esta categoría',
-                            style: const TextStyle(
-                              color: AppColors.textoSecundario,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          ElevatedButton.icon(
-                            onPressed: _abrirFormulario,
-                            icon: const Icon(Icons.add_box_outlined),
-                            label: const Text('Agregar producto'),
-                          ),
-                        ],
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: productosFiltrados.length,
-                      itemBuilder: (context, index) {
-                        final p = productosFiltrados[index];
-                        final categoriaNombre = categorias
-                            .firstWhere(
-                              (c) => c.id == p.categoriaId,
-                              orElse: () =>
-                                  Categoria(id: '', nombre: 'Sin categoría'),
-                            )
-                            .nombre;
-                        return ListTile(
-                          onTap: () => context.push(
-                            '/productos/${Uri.encodeComponent(p.id)}',
-                          ),
-                          leading: CircleAvatar(
-                            child: Text(
-                              p.nombre.isNotEmpty
-                                  ? p.nombre[0].toUpperCase()
-                                  : '?',
-                            ),
-                          ),
-                          title: Text(p.nombre),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '$categoriaNombre  •  ${p.precioVenta.toStringAsFixed(2)}',
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Stock: ${p.stock.toStringAsFixed(0)}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: p.stockBajo
-                                      ? AppColors.alerta
-                                      : AppColors.textoSecundario,
-                                  fontWeight: p.stockBajo
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                ),
-                              ),
-                            ],
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: Icon(
-                                  p.activo ? Icons.check_circle : Icons.block,
-                                  color: p.activo
-                                      ? AppColors.exito
-                                      : AppColors.alerta,
-                                ),
-                                onPressed: () => _toggleActivo(p),
-                                tooltip: p.activo ? 'Desactivar' : 'Activar',
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.edit),
-                                onPressed: () => _abrirFormulario(producto: p),
-                                tooltip: 'Editar',
-                              ),
-                            ],
-                          ),
-                        );
-                      },
+        body: productos.isEmpty
+            ? Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.inventory_outlined,
+                      size: 64,
+                      color: AppColors.textoSecundario,
                     ),
-            ),
-          ],
-        ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'No hay productos registrados',
+                      style: TextStyle(color: AppColors.textoSecundario),
+                    ),
+                    const SizedBox(height: 8),
+                    ElevatedButton.icon(
+                      onPressed: _abrirFormulario,
+                      icon: const Icon(Icons.add_box_outlined),
+                      label: const Text('Agregar producto'),
+                    ),
+                  ],
+                ),
+              )
+            : ListView.builder(
+                itemCount: productos.length,
+                itemBuilder: (context, index) {
+                  final p = productos[index];
+                  final categoriaNombre = categorias
+                      .firstWhere(
+                        (c) => c.id == p.categoriaId,
+                        orElse: () =>
+                            Categoria(id: '', nombre: 'Sin categoría'),
+                      )
+                      .nombre;
+                  return ListTile(
+                    onTap: () =>
+                        context.push('/productos/${Uri.encodeComponent(p.id)}'),
+                    leading: CircleAvatar(
+                      child: Text(
+                        p.nombre.isNotEmpty ? p.nombre[0].toUpperCase() : '?',
+                      ),
+                    ),
+                    title: Text(p.nombre),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$categoriaNombre  •  ${p.precioVenta.toStringAsFixed(2)}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Stock: ${p.stock.toStringAsFixed(0)}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: p.stockBajo
+                                ? AppColors.alerta
+                                : AppColors.textoSecundario,
+                            fontWeight: p.stockBajo
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                          ),
+                        ),
+                      ],
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: Icon(
+                            p.activo ? Icons.check_circle : Icons.block,
+                            color: p.activo
+                                ? AppColors.exito
+                                : AppColors.alerta,
+                          ),
+                          onPressed: () => _toggleActivo(p),
+                          tooltip: p.activo ? 'Desactivar' : 'Activar',
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.edit),
+                          onPressed: () => _abrirFormulario(producto: p),
+                          tooltip: 'Editar',
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
       ),
     );
   }

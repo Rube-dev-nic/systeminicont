@@ -182,6 +182,7 @@ class ProductosRepository {
 
   Future<void> crearProducto(Producto producto) async {
     final organizacionId = await _organizacionId();
+    _validarSku(producto);
     _validarStock(producto);
     if (producto.stockEnBodega > 0 &&
         (producto.manejaLotes || producto.manejaSeries)) {
@@ -231,6 +232,7 @@ class ProductosRepository {
 
   Future<void> actualizarProducto(Producto producto) async {
     final organizacionId = await _organizacionId();
+    _validarSku(producto);
     _validarStock(producto);
     final actual = await obtenerProducto(producto.id);
     if (actual == null) throw StateError('No se encontró el producto');
@@ -434,9 +436,16 @@ class ProductosRepository {
     if (producto.stockEnBodega < 0) {
       throw StateError('El stock no puede ser negativo');
     }
+
     if (producto.stockEnBodega > 0 &&
         (producto.bodegaId == null || producto.bodegaId!.isEmpty)) {
       throw StateError('Selecciona una bodega para registrar el stock');
+    }
+  }
+
+  void _validarSku(Producto producto) {
+    if (producto.sku == null || producto.sku!.trim().isEmpty) {
+      throw StateError('El SKU es obligatorio para la variante');
     }
   }
 

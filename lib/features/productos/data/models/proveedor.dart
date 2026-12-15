@@ -4,7 +4,7 @@ class Proveedor {
   final String? telefono;
   final String? correo;
 
-  const Proveedor({
+  Proveedor({
     required this.id,
     required this.nombre,
     this.telefono,
@@ -18,6 +18,14 @@ class Proveedor {
       telefono: data['telefono']?.toString(),
       correo: data['correo']?.toString(),
     );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'nombre': nombre,
+      'telefono': telefono,
+      'correo': correo,
+    };
   }
 
   @override

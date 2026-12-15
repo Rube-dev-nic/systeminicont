@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:system_inicont/core/errors/manejo_errores.dart';
 import 'package:system_inicont/core/theme/app_colors.dart';
 import 'package:system_inicont/core/utils/validadores.dart';
@@ -29,6 +30,7 @@ class _ProductoFormPageState extends ConsumerState<ProductoFormPage> {
   final _nombre = TextEditingController();
   final _descripcion = TextEditingController();
   final _codigoBarras = TextEditingController();
+  final _codigoBarrasFocus = FocusNode();
   final _sku = TextEditingController();
   final _talla = TextEditingController();
   final _color = TextEditingController();
@@ -59,10 +61,12 @@ class _ProductoFormPageState extends ConsumerState<ProductoFormPage> {
       final bodegasFuture = ref
           .read(productosRepositoryProvider)
           .listarBodegas();
-      await Future.wait([
-        ref.read(categoriasProvider.notifier).cargar(),
-        ref.read(proveedoresProvider.notifier).cargar(),
-        bodegasFuture,
+      final categoriasFuture = ref.read(categoriasProvider.notifier).cargar();
+      final proveedoresFuture = ref.read(proveedoresProvider.notifier).cargar();
+      await Future.wait<void>([
+        categoriasFuture,
+        proveedoresFuture,
+        bodegasFuture.then<void>((_) {}),
       ]);
       final bodegas = await bodegasFuture;
 
@@ -144,11 +148,73 @@ class _ProductoFormPageState extends ConsumerState<ProductoFormPage> {
     }
   }
 
+  Future<void> _escanearCodigoBarras() async {
+    final codigo = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Escanear código de barras'),
+        content: SizedBox(
+          width: 420,
+          height: 360,
+          child: MobileScanner(
+            onDetect: (capture) {
+              for (final barcode in capture.barcodes) {
+                final value = barcode.rawValue?.trim();
+                if (value != null && value.isNotEmpty) {
+                  Navigator.of(dialogContext).pop(value);
+                  return;
+                }
+              }
+            },
+            errorBuilder: (context, error) => const Center(
+              child: Text(
+                'No se pudo acceder a la cámara. Revisa los permisos o '
+                'escribe el código manualmente.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      ),
+    );
+
+    if (codigo != null && mounted) {
+      _codigoBarras.value = TextEditingValue(
+        text: codigo,
+        selection: TextSelection.collapsed(offset: codigo.length),
+      );
+      FocusScope.of(context).requestFocus(_codigoBarrasFocus);
+    }
+  }
+
+  Future<void> _agregarCategoria() async {
+    await context.push('/productos/categorias/nuevo');
+    if (!mounted) return;
+    setState(() {
+      _categorias = ref.read(categoriasProvider);
+    });
+  }
+
+  Future<void> _agregarProveedor() async {
+    await context.push('/productos/proveedores/nuevo');
+    if (!mounted) return;
+    setState(() {
+      _proveedores = ref.read(proveedoresProvider);
+    });
+  }
+
   @override
   void dispose() {
     _nombre.dispose();
     _descripcion.dispose();
     _codigoBarras.dispose();
+    _codigoBarrasFocus.dispose();
     _sku.dispose();
     _talla.dispose();
     _color.dispose();
@@ -254,16 +320,25 @@ class _ProductoFormPageState extends ConsumerState<ProductoFormPage> {
                       const SizedBox(height: 16),
                       TextFormField(
                         controller: _codigoBarras,
-                        decoration: const InputDecoration(
+                        focusNode: _codigoBarrasFocus,
+                        keyboardType: TextInputType.text,
+                        decoration: InputDecoration(
                           labelText: 'Código de barras (opcional)',
+                          helperText:
+                              'Escribe el código, usa un lector conectado o '
+                              'escanéalo con la cámara.',
+                          suffixIcon: IconButton(
+                            tooltip: 'Escanear con cámara',
+                            icon: const Icon(Icons.qr_code_scanner),
+                            onPressed: _escanearCodigoBarras,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 16),
                       TextFormField(
                         controller: _sku,
-                        decoration: const InputDecoration(
-                          labelText: 'SKU (opcional)',
-                        ),
+                        decoration: const InputDecoration(labelText: 'SKU'),
+                        validator: Validadores.requerido,
                       ),
                       const SizedBox(height: 16),
                       Row(
@@ -289,40 +364,65 @@ class _ProductoFormPageState extends ConsumerState<ProductoFormPage> {
                       ),
                       const SizedBox(height: 16),
                       // Dropdown Categoría
-                      DropdownButtonFormField<String>(
-                        decoration: const InputDecoration(
-                          labelText: 'Categoría',
-                        ),
-                        initialValue: _categoriaId,
-                        items: _categorias.map((c) {
-                          return DropdownMenuItem(
-                            value: c.id,
-                            child: Text(c.nombre),
-                          );
-                        }).toList(),
-                        onChanged: (v) => setState(() => _categoriaId = v),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              decoration: const InputDecoration(
+                                labelText: 'Categoría (opcional)',
+                              ),
+                              initialValue: _categoriaId,
+                              items: _categorias.map((c) {
+                                return DropdownMenuItem(
+                                  value: c.id,
+                                  child: Text(c.nombre),
+                                );
+                              }).toList(),
+                              onChanged: _categorias.isEmpty
+                                  ? null
+                                  : (v) => setState(() => _categoriaId = v),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Agregar categoría',
+                            icon: const Icon(Icons.add_circle_outline),
+                            onPressed: _agregarCategoria,
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 16),
                       // Dropdown Proveedor
-                      DropdownButtonFormField<String>(
-                        decoration: const InputDecoration(
-                          labelText: 'Proveedor (opcional)',
-                        ),
-                        initialValue: _proveedorId,
-                        items: [
-                          const DropdownMenuItem<String>(
-                            value: '',
-                            child: Text('Sin proveedor'),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              decoration: const InputDecoration(
+                                labelText: 'Proveedor (opcional)',
+                              ),
+                              initialValue: _proveedorId ?? '',
+                              items: [
+                                const DropdownMenuItem<String>(
+                                  value: '',
+                                  child: Text('Sin proveedor'),
+                                ),
+                                ..._proveedores.map((p) {
+                                  return DropdownMenuItem(
+                                    value: p.id,
+                                    child: Text(p.nombre),
+                                  );
+                                }),
+                              ],
+                              onChanged: (v) => setState(
+                                () => _proveedorId = v == '' ? null : v,
+                              ),
+                            ),
                           ),
-                          ..._proveedores.map((p) {
-                            return DropdownMenuItem(
-                              value: p.id,
-                              child: Text(p.nombre),
-                            );
-                          }),
+                          IconButton(
+                            tooltip: 'Agregar proveedor',
+                            icon: const Icon(Icons.add_circle_outline),
+                            onPressed: _agregarProveedor,
+                          ),
                         ],
-                        onChanged: (v) =>
-                            setState(() => _proveedorId = v == '' ? null : v),
                       ),
                       const SizedBox(height: 16),
                       if (_bodegas.isNotEmpty)

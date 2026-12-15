@@ -19,11 +19,9 @@ class CategoriaFormPage extends ConsumerStatefulWidget {
 class _CategoriaFormPageState extends ConsumerState<CategoriaFormPage> {
   final _formKey = GlobalKey<FormState>();
   final _nombre = TextEditingController();
-  bool _cargando = false;
-  bool _cargandoCategorias = true;
   String? _categoriaPadreId;
-  String? _error;
-  List<Categoria> _categorias = [];
+  bool _cargando = false;
+  List<Categoria> _categoriasPadre = [];
 
   @override
   void initState() {
@@ -32,24 +30,23 @@ class _CategoriaFormPageState extends ConsumerState<CategoriaFormPage> {
       _nombre.text = widget.categoria!.nombre;
       _categoriaPadreId = widget.categoria!.categoriaPadreId;
     }
-    _cargarCategorias();
+    _cargarCategoriasPadre();
   }
 
-  Future<void> _cargarCategorias() async {
+  Future<void> _cargarCategoriasPadre() async {
     try {
       await ref.read(categoriasProvider.notifier).cargar();
-      if (mounted) {
-        setState(() {
-          _categorias = ref.read(categoriasProvider);
-          _cargandoCategorias = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _categoriasPadre = ref
+            .read(categoriasProvider)
+            .where((categoria) => categoria.id != widget.categoria?.id)
+            .toList();
+      });
     } catch (e) {
       if (mounted) {
-        setState(() {
-          _error = mensajeDeError(e);
-          _cargandoCategorias = false;
-        });
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
       }
     }
   }
@@ -101,79 +98,65 @@ class _CategoriaFormPageState extends ConsumerState<CategoriaFormPage> {
           ),
           leading: const BackButton(),
         ),
-        body: _cargandoCategorias
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(_error!, textAlign: TextAlign.center),
-                ),
-              )
-            : SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      TextFormField(
-                        controller: _nombre,
-                        decoration: const InputDecoration(
-                          labelText: 'Nombre de la categoría',
-                        ),
-                        validator: Validadores.requerido,
-                      ),
-                      const SizedBox(height: 16),
-                      DropdownButtonFormField<String>(
-                        decoration: const InputDecoration(
-                          labelText: 'Categoría padre (opcional)',
-                        ),
-                        initialValue: _categoriaPadreId,
-                        items: [
-                          const DropdownMenuItem<String>(
-                            value: null,
-                            child: Text('Sin categoría padre'),
-                          ),
-                          ..._categorias
-                              .where(
-                                (categoria) =>
-                                    categoria.id != widget.categoria?.id,
-                              )
-                              .map(
-                                (categoria) => DropdownMenuItem<String>(
-                                  value: categoria.id,
-                                  child: Text(categoria.nombre),
-                                ),
-                              ),
-                        ],
-                        onChanged: (value) =>
-                            setState(() => _categoriaPadreId = value),
-                      ),
-                      const SizedBox(height: 24),
-                      ElevatedButton(
-                        onPressed: _cargando ? null : _guardar,
-                        child: _cargando
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Text('Guardar categoría'),
-                      ),
-                      const SizedBox(height: 8),
-                      if (widget.categoria != null)
-                        TextButton(
-                          onPressed: _cargando ? null : () => context.pop(),
-                          child: const Text('Cancelar'),
-                        ),
-                    ],
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  controller: _nombre,
+                  decoration: const InputDecoration(
+                    labelText: 'Nombre de la categoría',
                   ),
+                  validator: Validadores.requerido,
                 ),
-              ),
+                const SizedBox(height: 16),
+                // Categoría padre (opcional, para subcategorías)
+                if (_categoriasPadre.isNotEmpty)
+                  DropdownButtonFormField<String?>(
+                    decoration: const InputDecoration(
+                      labelText: 'Categoría padre (opcional)',
+                      helperText: 'Selecciona si esta es una subcategoría',
+                    ),
+                    initialValue: _categoriaPadreId,
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Nivel principal'),
+                      ),
+                      ..._categoriasPadre.map((c) {
+                        return DropdownMenuItem<String?>(
+                          value: c.id,
+                          child: Text(c.nombre),
+                        );
+                      }),
+                    ],
+                    onChanged: (v) => setState(() => _categoriaPadreId = v),
+                  ),
+                const SizedBox(height: 24),
+                ElevatedButton(
+                  onPressed: _cargando ? null : _guardar,
+                  child: _cargando
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Guardar categoría'),
+                ),
+                const SizedBox(height: 8),
+                if (widget.categoria != null)
+                  TextButton(
+                    onPressed: _cargando ? null : () => context.pop(),
+                    child: const Text('Cancelar'),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

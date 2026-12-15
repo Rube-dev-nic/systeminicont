@@ -91,6 +91,30 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/productos/nuevo',
         builder: (context, state) => const ProductoFormPage(),
       ),
+      // Las rutas estáticas deben preceder a /productos/:id para que el
+      // router no trate "categorias" y "proveedores" como IDs de producto.
+      GoRoute(
+        path: '/productos/categorias',
+        builder: (context, state) => const CategoriasPage(),
+      ),
+      GoRoute(
+        path: '/productos/categorias/nuevo',
+        builder: (context, state) {
+          final categoria = state.extra as Categoria?;
+          return CategoriaFormPage(categoria: categoria);
+        },
+      ),
+      GoRoute(
+        path: '/productos/proveedores',
+        builder: (context, state) => const ProveedoresPage(),
+      ),
+      GoRoute(
+        path: '/productos/proveedores/nuevo',
+        builder: (context, state) {
+          final proveedor = state.extra as Proveedor?;
+          return ProveedorFormPage(proveedor: proveedor);
+        },
+      ),
       GoRoute(
         path: '/productos/:id/editar',
         builder: (context, state) {
@@ -103,30 +127,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final id = state.pathParameters['id'] ?? '';
           return ProductoDetallePage(productoId: id);
-        },
-      ),
-      // Rutas de Categorías
-      GoRoute(
-        path: '/productos/categorias',
-        builder: (context, state) => const CategoriasPage(),
-      ),
-      GoRoute(
-        path: '/productos/categorias/nuevo',
-        builder: (context, state) {
-          final categoria = state.extra as Categoria?;
-          return CategoriaFormPage(categoria: categoria);
-        },
-      ),
-      // Rutas de Proveedores
-      GoRoute(
-        path: '/productos/proveedores',
-        builder: (context, state) => const ProveedoresPage(),
-      ),
-      GoRoute(
-        path: '/productos/proveedores/nuevo',
-        builder: (context, state) {
-          final proveedor = state.extra as Proveedor?;
-          return ProveedorFormPage(proveedor: proveedor);
         },
       ),
     ],
