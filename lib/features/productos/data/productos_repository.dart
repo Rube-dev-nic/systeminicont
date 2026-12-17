@@ -58,7 +58,7 @@ class ProductosRepository {
     var query = _db
         .from('productos')
         .select(
-          'id, categoria_id, nombre, descripcion, maneja_lotes, maneja_series, activo, creado_en',
+          'id, categoria_id, nombre, descripcion, imagen_url, maneja_lotes, maneja_series, activo, creado_en',
         )
         .eq('organizacion_id', organizacionId);
     if (categoriaId != null && categoriaId.isNotEmpty) {
@@ -84,12 +84,15 @@ class ProductosRepository {
     final List<dynamic> variantRows = await variantQuery.order('sku');
 
     final variantsByProduct = <String, Map<String, dynamic>>{};
+    final productByVariant = <String, String>{};
     final variantIds = <String>[];
     for (final rawVariant in variantRows) {
       final variant = Map<String, dynamic>.from(rawVariant as Map);
       final productId = variant['producto_id'].toString();
       variantsByProduct.putIfAbsent(productId, () => variant);
-      variantIds.add(variant['id'].toString());
+      final variantId = variant['id'].toString();
+      productByVariant[variantId] = productId;
+      variantIds.add(variantId);
     }
 
     final barcodesByVariant = <String, Map<String, dynamic>>{};
@@ -140,6 +143,17 @@ class ProductosRepository {
       }
     }
 
+    final stockTotalsByProduct = <String, double>{};
+    for (final entry in stockTotals.entries) {
+      final productId = productByVariant[entry.key];
+      if (productId == null) continue;
+      stockTotalsByProduct.update(
+        productId,
+        (total) => total + entry.value,
+        ifAbsent: () => entry.value,
+      );
+    }
+
     return products.map((product) {
       final productId = product['id'].toString();
       final variant = variantsByProduct[productId];
@@ -160,7 +174,7 @@ class ProductosRepository {
             : suppliersByVariant[variantId],
         'codigo': barcode?['codigo'],
         'codigo_id': barcode?['id'],
-        'stock_total': variantId == null ? 0 : stockTotals[variantId] ?? 0,
+        'stock_total': stockTotalsByProduct[productId] ?? 0,
         'stock_bodega': stockRow?['cantidad'],
         'bodega_id': stockRow?['bodega_id'],
       });

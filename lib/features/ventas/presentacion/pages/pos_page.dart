@@ -50,6 +50,36 @@ class PosPage extends ConsumerWidget {
                   ),
                 ),
                 const PopupMenuItem(
+                  value: 'inventario',
+                  child: Row(
+                    children: [
+                      Icon(Icons.inventory_outlined),
+                      SizedBox(width: 8),
+                      Text('Existencias actuales'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'compras',
+                  child: Row(
+                    children: [
+                      Icon(Icons.shopping_cart_outlined),
+                      SizedBox(width: 8),
+                      Text('Compras'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'kardex',
+                  child: Row(
+                    children: [
+                      Icon(Icons.receipt_long_outlined),
+                      SizedBox(width: 8),
+                      Text('Kardex de inventario'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
                   value: 'usuarios',
                   child: Row(
                     children: [
@@ -94,6 +124,12 @@ class PosPage extends ConsumerWidget {
                   if (context.mounted) context.push('/productos/categorias');
                 } else if (value == 'proveedores') {
                   if (context.mounted) context.push('/productos/proveedores');
+                } else if (value == 'inventario') {
+                  if (context.mounted) context.push('/inventario');
+                } else if (value == 'compras') {
+                  if (context.mounted) context.push('/inventario/compras');
+                } else if (value == 'kardex') {
+                  if (context.mounted) context.push('/inventario/kardex');
                 }
               },
             ),

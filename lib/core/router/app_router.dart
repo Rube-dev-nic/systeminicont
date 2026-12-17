@@ -21,6 +21,10 @@ import 'package:system_inicont/features/productos/presentacion/pages/producto_fo
 import 'package:system_inicont/features/productos/presentacion/pages/producto_detalle_page.dart';
 import 'package:system_inicont/features/productos/data/models/categoria.dart';
 import 'package:system_inicont/features/productos/data/models/proveedor.dart';
+import 'package:system_inicont/features/inventario/presentacion/pages/compras_page.dart';
+import 'package:system_inicont/features/inventario/presentacion/pages/compra_form_page.dart';
+import 'package:system_inicont/features/inventario/presentacion/pages/inventario_page.dart';
+import 'package:system_inicont/features/inventario/presentacion/pages/kardex_page.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final db = ref.watch(supabaseProvider);
@@ -128,6 +132,27 @@ final routerProvider = Provider<GoRouter>((ref) {
           final id = state.pathParameters['id'] ?? '';
           return ProductoDetallePage(productoId: id);
         },
+      ),
+      GoRoute(
+        path: '/inventario/compras',
+        builder: (context, state) => const ComprasPage(),
+      ),
+      GoRoute(
+        path: '/inventario/compras/nueva',
+        builder: (context, state) => const CompraFormPage(),
+      ),
+      GoRoute(
+        path: '/inventario/compras/:id/editar',
+        builder: (context, state) =>
+            CompraFormPage(compraId: state.pathParameters['id']),
+      ),
+      GoRoute(
+        path: '/inventario',
+        builder: (context, state) => const InventarioPage(),
+      ),
+      GoRoute(
+        path: '/inventario/kardex',
+        builder: (context, state) => const KardexPage(),
       ),
     ],
   );

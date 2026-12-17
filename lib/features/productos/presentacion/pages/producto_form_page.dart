@@ -1,8 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:system_inicont/core/errors/manejo_errores.dart';
+import 'package:system_inicont/core/storage/storage_service.dart';
 import 'package:system_inicont/core/theme/app_colors.dart';
 import 'package:system_inicont/core/utils/validadores.dart';
 import 'package:system_inicont/core/widgets/pop_scope_wrapper.dart';
@@ -14,6 +18,7 @@ import 'package:system_inicont/features/productos/data/productos_repository.dart
 import 'package:system_inicont/features/productos/presentacion/providers/categorias_provider.dart';
 import 'package:system_inicont/features/productos/presentacion/providers/productos_provider.dart';
 import 'package:system_inicont/features/productos/presentacion/providers/proveedores_provider.dart';
+import 'package:system_inicont/features/productos/presentacion/widgets/producto_imagen.dart';
 
 class ProductoFormPage extends ConsumerStatefulWidget {
   final Producto? producto;
@@ -29,6 +34,10 @@ class _ProductoFormPageState extends ConsumerState<ProductoFormPage> {
   final _formKey = GlobalKey<FormState>();
   final _nombre = TextEditingController();
   final _descripcion = TextEditingController();
+  Uint8List? _imagenBytes;
+  String? _imagenExtension;
+  String? _imagenContentType;
+  bool _quitarImagen = false;
   final _codigoBarras = TextEditingController();
   final _codigoBarrasFocus = FocusNode();
   final _sku = TextEditingController();
@@ -116,6 +125,7 @@ class _ProductoFormPageState extends ConsumerState<ProductoFormPage> {
   void _llenarFormulario(Producto producto) {
     _nombre.text = producto.nombre;
     _descripcion.text = producto.descripcion ?? '';
+    _quitarImagen = false;
     _codigoBarras.text = producto.codigoBarras ?? '';
     _sku.text = producto.sku ?? '';
     _talla.text = producto.talla ?? '';
@@ -193,6 +203,56 @@ class _ProductoFormPageState extends ConsumerState<ProductoFormPage> {
     }
   }
 
+  Future<void> _seleccionarImagen() async {
+    try {
+      final archivo = await FilePicker.pickFile(
+        dialogTitle: 'Seleccionar imagen del producto',
+        type: FileType.custom,
+        allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
+      );
+      if (archivo == null) return;
+
+      final extension = archivo.extension?.toLowerCase();
+      final contentType = switch (extension) {
+        'jpg' || 'jpeg' => 'image/jpeg',
+        'png' => 'image/png',
+        'webp' => 'image/webp',
+        _ => null,
+      };
+      if (extension == null || contentType == null) {
+        throw StateError('Selecciona una imagen JPG, PNG o WEBP');
+      }
+
+      final bytes = await archivo.readAsBytes();
+      if (bytes.length > 5 * 1024 * 1024) {
+        throw StateError('La imagen no puede superar los 5 MB');
+      }
+
+      if (mounted) {
+        setState(() {
+          _imagenBytes = bytes;
+          _imagenExtension = extension == 'jpeg' ? 'jpg' : extension;
+          _imagenContentType = contentType;
+          _quitarImagen = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(mensajeDeError(e))));
+      }
+    }
+  }
+
+  void _quitarImagenSeleccionada() {
+    setState(() {
+      _imagenBytes = null;
+      _imagenExtension = null;
+      _imagenContentType = null;
+      _quitarImagen = true;
+    });
+  }
+
   Future<void> _agregarCategoria() async {
     await context.push('/productos/categorias/nuevo');
     if (!mounted) return;
@@ -228,11 +288,26 @@ class _ProductoFormPageState extends ConsumerState<ProductoFormPage> {
   Future<void> _guardar() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _cargando = true);
+    final storage = ref.read(storageServiceProvider);
+    var imagenSubidaPath = '';
     try {
+      var imagenUrl = _quitarImagen ? null : _productoActual?.imagenUrl;
+      if (_imagenBytes != null &&
+          _imagenExtension != null &&
+          _imagenContentType != null) {
+        imagenSubidaPath = await storage.uploadProductImage(
+          bytes: _imagenBytes!,
+          extension: _imagenExtension!,
+          contentType: _imagenContentType!,
+        );
+        imagenUrl = storage.getPublicUrl(path: imagenSubidaPath);
+      }
+
       final producto = Producto(
         id: _productoActual?.id ?? '',
         nombre: _nombre.text.trim(),
         descripcion: _descripcion.text.trim(),
+        imagenUrl: imagenUrl,
         categoriaId: _categoriaId,
         proveedorId: _proveedorId,
         codigoBarras: _codigoBarras.text.trim(),
@@ -256,6 +331,27 @@ class _ProductoFormPageState extends ConsumerState<ProductoFormPage> {
         await notifier.crear(producto);
       } else {
         await notifier.actualizar(producto);
+      }
+
+      final imagenAnterior = _productoActual?.imagenUrl;
+      if (imagenAnterior != null && imagenAnterior != imagenUrl) {
+        final rutaAnterior = storage.pathFromPublicUrl(imagenAnterior);
+        if (rutaAnterior != null) {
+          try {
+            await storage.deleteFile(path: rutaAnterior);
+          } catch (e) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'El producto se guardó, pero no se pudo eliminar la '
+                    'imagen anterior: ${mensajeDeError(e)}',
+                  ),
+                ),
+              );
+            }
+          }
+        }
       }
       if (mounted) context.pop();
     } catch (e) {
@@ -317,6 +413,8 @@ class _ProductoFormPageState extends ConsumerState<ProductoFormPage> {
                         ),
                         maxLines: 2,
                       ),
+                      const SizedBox(height: 16),
+                      _campoImagen(),
                       const SizedBox(height: 16),
                       TextFormField(
                         controller: _codigoBarras,
@@ -539,6 +637,64 @@ class _ProductoFormPageState extends ConsumerState<ProductoFormPage> {
                 ),
               ),
       ),
+    );
+  }
+
+  Widget _campoImagen() {
+    final imagenUrl = _quitarImagen ? null : _productoActual?.imagenUrl;
+    final tieneImagen = _imagenBytes != null || imagenUrl != null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Imagen del producto',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            height: 190,
+            color: AppColors.textoSecundario.withValues(alpha: 0.08),
+            alignment: Alignment.center,
+            child: _imagenBytes != null
+                ? Image.memory(
+                    _imagenBytes!,
+                    width: double.infinity,
+                    height: 190,
+                    fit: BoxFit.contain,
+                  )
+                : imagenUrl != null
+                ? ProductoImagen(
+                    url: imagenUrl,
+                    width: double.infinity,
+                    height: 190,
+                    fit: BoxFit.contain,
+                  )
+                : const Icon(Icons.image_outlined, size: 48),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _cargando ? null : _seleccionarImagen,
+              icon: const Icon(Icons.photo_library_outlined),
+              label: Text(tieneImagen ? 'Cambiar imagen' : 'Elegir imagen'),
+            ),
+            if (tieneImagen)
+              TextButton.icon(
+                onPressed: _cargando ? null : _quitarImagenSeleccionada,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Quitar imagen'),
+              ),
+          ],
+        ),
+        const Text('JPG, PNG o WEBP; máximo 5 MB.'),
+      ],
     );
   }
 }

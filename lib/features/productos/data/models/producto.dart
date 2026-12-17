@@ -3,6 +3,7 @@ class Producto {
   final String? varianteId;
   final String nombre;
   final String? descripcion;
+  final String? imagenUrl;
   final String? categoriaId;
   final String? proveedorId;
   final String? codigoBarras;
@@ -26,6 +27,7 @@ class Producto {
     required this.nombre,
     this.varianteId,
     this.descripcion,
+    this.imagenUrl,
     this.categoriaId,
     this.proveedorId,
     this.codigoBarras,
@@ -51,6 +53,7 @@ class Producto {
       varianteId: data['variante_id']?.toString(),
       nombre: data['nombre']?.toString() ?? '',
       descripcion: data['descripcion']?.toString(),
+      imagenUrl: data['imagen_url']?.toString(),
       categoriaId: data['categoria_id']?.toString(),
       proveedorId: data['proveedor_id']?.toString(),
       codigoBarras: data['codigo']?.toString(),
@@ -81,6 +84,7 @@ class Producto {
   Map<String, dynamic> toProductoMap() => {
     'nombre': nombre,
     'descripcion': descripcion,
+    'imagen_url': imagenUrl,
     'categoria_id': categoriaId,
     'maneja_lotes': manejaLotes,
     'maneja_series': manejaSeries,
@@ -105,6 +109,7 @@ class Producto {
     String? varianteId,
     String? nombre,
     String? descripcion,
+    String? imagenUrl,
     String? categoriaId,
     String? proveedorId,
     String? codigoBarras,
@@ -128,6 +133,7 @@ class Producto {
       varianteId: varianteId ?? this.varianteId,
       nombre: nombre ?? this.nombre,
       descripcion: descripcion ?? this.descripcion,
+      imagenUrl: imagenUrl ?? this.imagenUrl,
       categoriaId: categoriaId ?? this.categoriaId,
       proveedorId: proveedorId ?? this.proveedorId,
       codigoBarras: codigoBarras ?? this.codigoBarras,

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:system_inicont/core/errors/manejo_errores.dart';
 import 'package:system_inicont/core/theme/app_colors.dart';
 import 'package:system_inicont/core/widgets/pop_scope_wrapper.dart';
+import 'package:system_inicont/features/productos/presentacion/widgets/producto_imagen.dart';
 import 'package:system_inicont/features/productos/presentacion/providers/productos_provider.dart';
 
 class ProductoDetallePage extends ConsumerStatefulWidget {
@@ -37,19 +38,31 @@ class _ProductoDetallePageState extends ConsumerState<ProductoDetallePage> {
               padding: const EdgeInsets.all(24),
               children: [
                 Center(
-                  child: CircleAvatar(
-                    radius: 50,
-                    backgroundColor: AppColors.verde.withValues(alpha: 0.1),
-                    child: Text(
-                      producto.nombre.isNotEmpty
-                          ? producto.nombre[0].toUpperCase()
-                          : '?',
-                      style: const TextStyle(
-                        fontSize: 32,
-                        color: AppColors.verde,
-                      ),
-                    ),
-                  ),
+                  child: producto.imagenUrl == null
+                      ? CircleAvatar(
+                          radius: 50,
+                          backgroundColor: AppColors.verde.withValues(
+                            alpha: 0.1,
+                          ),
+                          child: Text(
+                            producto.nombre.isNotEmpty
+                                ? producto.nombre[0].toUpperCase()
+                                : '?',
+                            style: const TextStyle(
+                              fontSize: 32,
+                              color: AppColors.verde,
+                            ),
+                          ),
+                        )
+                      : ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: ProductoImagen(
+                            url: producto.imagenUrl,
+                            width: 260,
+                            height: 220,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
                 ),
                 const SizedBox(height: 24),
                 Center(
