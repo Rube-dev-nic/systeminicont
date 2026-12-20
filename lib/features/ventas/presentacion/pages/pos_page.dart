@@ -55,7 +55,7 @@ class PosPage extends ConsumerWidget {
                     children: [
                       Icon(Icons.inventory_outlined),
                       SizedBox(width: 8),
-                      Text('Existencias actuales'),
+                      Text('Inventario'),
                     ],
                   ),
                 ),

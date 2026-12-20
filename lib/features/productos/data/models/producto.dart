@@ -102,6 +102,13 @@ class Producto {
   };
 
   bool get estaAgotado => stock <= 0;
+  bool get pocasDisponibles => stock > 0 && stock <= 5;
+  String get estadoExistencias {
+    if (estaAgotado) return 'Existencias agotadas';
+    if (pocasDisponibles) return 'Quedan pocas disponibles';
+    return 'Todo bien';
+  }
+
   bool get stockBajo => stock <= stockMinimo && stockMinimo > 0;
 
   Producto copyWith({

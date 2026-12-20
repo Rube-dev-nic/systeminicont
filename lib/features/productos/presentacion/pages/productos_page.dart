@@ -242,15 +242,16 @@ class _ProductosPageState extends ConsumerState<ProductosPage> {
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      'Stock: ${p.stock.toStringAsFixed(0)}',
+                                      'Existencias: ${p.stock.toStringAsFixed(0)} '
+                                      '• ${p.estadoExistencias}',
                                       style: TextStyle(
                                         fontSize: 12,
-                                        color: p.stockBajo
+                                        color: p.estaAgotado
+                                            ? AppColors.error
+                                            : p.pocasDisponibles
                                             ? AppColors.alerta
-                                            : AppColors.textoSecundario,
-                                        fontWeight: p.stockBajo
-                                            ? FontWeight.bold
-                                            : FontWeight.normal,
+                                            : AppColors.exito,
+                                        fontWeight: FontWeight.bold,
                                       ),
                                     ),
                                   ],

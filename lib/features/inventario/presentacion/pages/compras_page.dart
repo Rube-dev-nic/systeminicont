@@ -5,7 +5,10 @@ import 'package:intl/intl.dart';
 import 'package:system_inicont/core/errors/manejo_errores.dart';
 import 'package:system_inicont/core/theme/app_colors.dart';
 import 'package:system_inicont/core/widgets/pop_scope_wrapper.dart';
+import 'package:system_inicont/features/inventario/data/compra_comprobante_service.dart';
+import 'package:system_inicont/features/inventario/data/compras_repository.dart';
 import 'package:system_inicont/features/inventario/data/models/compra.dart';
+import 'package:system_inicont/features/inventario/data/models/compra_detalle.dart';
 import 'package:system_inicont/features/inventario/presentacion/providers/compras_provider.dart';
 
 class ComprasPage extends ConsumerStatefulWidget {
@@ -49,6 +52,124 @@ class _ComprasPageState extends ConsumerState<ComprasPage> {
       '/inventario/compras/${Uri.encodeComponent(compra.id)}/editar',
     );
     if (mounted) await _cargar();
+  }
+
+  Future<void> _verDetalleCompra(Compra compra) async {
+    final detallesFuture = ref
+        .read(comprasRepositoryProvider)
+        .listarDetallesCompra(compra.id);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => FutureBuilder<List<CompraDetalle>>(
+        future: detallesFuture,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return AlertDialog(
+              title: const Text('Detalle de compra'),
+              content: Text(mensajeDeError(snapshot.error!)),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cerrar'),
+                ),
+              ],
+            );
+          }
+          if (!snapshot.hasData) {
+            return const AlertDialog(
+              title: Text('Detalle de compra'),
+              content: SizedBox(
+                height: 100,
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            );
+          }
+
+          final detalles = snapshot.data!;
+          return AlertDialog(
+            title: Text('Compra ${compra.folio}'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560, maxHeight: 480),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Proveedor: ${compra.proveedorNombre}'),
+                  Text('Bodega: ${compra.bodegaNombre}'),
+                  Text(
+                    'Fecha: ${DateFormat('dd/MM/yyyy HH:mm').format(compra.fecha.toLocal())}',
+                  ),
+                  Text('Registró: ${compra.usuarioNombre}'),
+                  Text('Pago: ${compra.metodoPagoNombre}'),
+                  const SizedBox(height: 12),
+                  const Divider(),
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: detalles.length,
+                      separatorBuilder: (context, index) =>
+                          const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final detalle = detalles[index];
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(detalle.productoNombre),
+                          subtitle: Text(
+                            'SKU: ${detalle.sku} • '
+                            '${_cantidad(detalle.cantidad)} × '
+                            'C\$ ${detalle.costoUnitario.toStringAsFixed(2)}',
+                          ),
+                          trailing: Text(
+                            'C\$ ${detalle.subtotal.toStringAsFixed(2)}',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const Divider(),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      'Total: C\$ ${compra.total.toStringAsFixed(2)}',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cerrar'),
+              ),
+              ElevatedButton.icon(
+                onPressed: () => _compartirComprobante(compra, detalles),
+                icon: const Icon(Icons.picture_as_pdf_outlined),
+                label: const Text('Compartir comprobante'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _compartirComprobante(
+    Compra compra,
+    List<CompraDetalle> detalles,
+  ) async {
+    try {
+      await CompraComprobanteService().compartir(
+        compra: compra,
+        detalles: detalles,
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(mensajeDeError(error))));
+      }
+    }
   }
 
   Future<void> _anularCompra(Compra compra) async {
@@ -161,14 +282,18 @@ class _ComprasPageState extends ConsumerState<ComprasPage> {
                 itemBuilder: (context, index) {
                   final compra = compras[index];
                   return ListTile(
+                    onTap: () => _verDetalleCompra(compra),
                     leading: const CircleAvatar(
                       child: Icon(Icons.shopping_bag_outlined),
                     ),
                     title: Text(compra.proveedorNombre),
                     subtitle: Text(
-                      '${compra.bodegaNombre} • '
-                      '${DateFormat('dd/MM/yyyy HH:mm').format(compra.fecha.toLocal())}',
+                      '${compra.folio} • ${compra.bodegaNombre} • '
+                      '${DateFormat('dd/MM/yyyy HH:mm').format(compra.fecha.toLocal())}\n'
+                      'Pago: ${compra.metodoPagoNombre} • '
+                      'Registró: ${compra.usuarioNombre}',
                     ),
+                    isThreeLine: true,
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -181,11 +306,17 @@ class _ComprasPageState extends ConsumerState<ComprasPage> {
                           onSelected: (accion) {
                             if (accion == 'editar') {
                               _editarCompra(compra);
+                            } else if (accion == 'detalle') {
+                              _verDetalleCompra(compra);
                             } else if (accion == 'eliminar') {
                               _anularCompra(compra);
                             }
                           },
                           itemBuilder: (context) => const [
+                            PopupMenuItem(
+                              value: 'detalle',
+                              child: Text('Ver detalle y comprobante'),
+                            ),
                             PopupMenuItem(
                               value: 'editar',
                               child: Text('Editar compra'),
@@ -203,5 +334,13 @@ class _ComprasPageState extends ConsumerState<ComprasPage> {
               ),
       ),
     );
+  }
+
+  String _cantidad(double value) {
+    if (value == value.truncateToDouble()) return value.toStringAsFixed(0);
+    return value
+        .toStringAsFixed(3)
+        .replaceAll(RegExp(r'0+$'), '')
+        .replaceAll(RegExp(r'\.$'), '');
   }
 }

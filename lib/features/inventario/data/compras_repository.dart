@@ -29,15 +29,29 @@ class ComprasRepository {
     final rows = await _db
         .from('compras')
         .select(
-          'id, proveedor_id, bodega_id, total, fecha, '
+          'id, proveedor_id, bodega_id, usuario_id, metodo_pago, total, fecha, '
           'proveedores(nombre), bodegas(nombre)',
         )
         .eq('organizacion_id', organizacionId)
         .order('fecha', ascending: false)
         .limit(100);
-    return (rows as List)
-        .map((row) => Compra.fromMap(Map<String, dynamic>.from(row as Map)))
-        .toList();
+
+    final compraRows = rows as List<dynamic>;
+    final nombresUsuarios = await _nombresUsuarios(
+      organizacionId,
+      compraRows
+          .map((row) => (row as Map)['usuario_id']?.toString())
+          .whereType<String>()
+          .toSet()
+          .toList(),
+    );
+    return compraRows.map((row) {
+      final data = Map<String, dynamic>.from(row as Map);
+      return Compra.fromMap(
+        data,
+        usuarioNombre: nombresUsuarios[data['usuario_id']?.toString()],
+      );
+    }).toList();
   }
 
   Future<Compra?> obtenerCompra(String id) async {
@@ -45,13 +59,37 @@ class ComprasRepository {
     final row = await _db
         .from('compras')
         .select(
-          'id, proveedor_id, bodega_id, total, fecha, '
+          'id, proveedor_id, bodega_id, usuario_id, metodo_pago, total, fecha, '
           'proveedores(nombre), bodegas(nombre)',
         )
         .eq('id', id)
         .eq('organizacion_id', organizacionId)
         .maybeSingle();
-    return row == null ? null : Compra.fromMap(row);
+    if (row == null) return null;
+    final data = Map<String, dynamic>.from(row);
+    final nombresUsuarios = await _nombresUsuarios(organizacionId, [
+      if (data['usuario_id'] != null) data['usuario_id'].toString(),
+    ]);
+    return Compra.fromMap(
+      data,
+      usuarioNombre: nombresUsuarios[data['usuario_id']?.toString()],
+    );
+  }
+
+  Future<Map<String, String>> _nombresUsuarios(
+    String organizacionId,
+    List<String> usuarioIds,
+  ) async {
+    if (usuarioIds.isEmpty) return {};
+    final rows = await _db
+        .from('perfiles')
+        .select('id, nombre')
+        .eq('organizacion_id', organizacionId)
+        .inFilter('id', usuarioIds);
+    return {
+      for (final row in rows as List<dynamic>)
+        row['id'].toString(): row['nombre']?.toString() ?? 'Usuario',
+    };
   }
 
   Future<List<CompraDetalle>> listarDetallesCompra(String compraId) async {
@@ -91,17 +129,19 @@ class ComprasRepository {
     required String bodegaId,
     String? proveedorId,
     required List<CompraDetalle> detalles,
+    required String metodoPago,
   }) async {
     if (detalles.isEmpty) {
       throw StateError('Agrega al menos un producto a la compra');
     }
 
     await _db.rpc(
-      'registrar_compra',
+      'registrar_compra_con_metodo',
       params: {
         'p_proveedor_id': proveedorId,
         'p_bodega_id': bodegaId,
         'p_detalles': detalles.map((detalle) => detalle.toRpcMap()).toList(),
+        'p_metodo_pago': metodoPago,
       },
     );
   }
@@ -111,18 +151,20 @@ class ComprasRepository {
     required String bodegaId,
     String? proveedorId,
     required List<CompraDetalle> detalles,
+    required String metodoPago,
   }) async {
     if (detalles.isEmpty) {
       throw StateError('Agrega al menos un producto a la compra');
     }
 
     await _db.rpc(
-      'actualizar_compra',
+      'actualizar_compra_con_metodo',
       params: {
         'p_compra_id': compraId,
         'p_proveedor_id': proveedorId,
         'p_bodega_id': bodegaId,
         'p_detalles': detalles.map((detalle) => detalle.toRpcMap()).toList(),
+        'p_metodo_pago': metodoPago,
       },
     );
   }

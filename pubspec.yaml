@@ -59,6 +59,7 @@ dependencies:
 
   material_ui: ^1.13.0
   file_picker: ^13.6.3
+  pdf: ^3.14.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -29,6 +29,7 @@ class _CompraFormPageState extends ConsumerState<CompraFormPage> {
   final List<CompraDetalle> _detalles = [];
   String? _proveedorId;
   String? _bodegaId;
+  String? _metodoPago;
   bool _preparando = true;
   bool _guardando = false;
   String? _error;
@@ -50,6 +51,7 @@ class _CompraFormPageState extends ConsumerState<CompraFormPage> {
           .listarVariantes();
       var proveedorId = _proveedorId;
       var bodegaId = bodegas.isEmpty ? null : bodegas.first.id;
+      var metodoPago = _metodoPago;
       var detalles = <CompraDetalle>[];
       if (widget.compraId != null) {
         final repository = ref.read(comprasRepositoryProvider);
@@ -57,6 +59,7 @@ class _CompraFormPageState extends ConsumerState<CompraFormPage> {
         if (compra == null) throw StateError('No se encontró la compra');
         proveedorId = compra.proveedorId;
         bodegaId = compra.bodegaId;
+        metodoPago = compra.metodoPago;
         detalles = await repository.listarDetallesCompra(widget.compraId!);
       }
       if (!mounted) return;
@@ -66,6 +69,7 @@ class _CompraFormPageState extends ConsumerState<CompraFormPage> {
         _variantes = variantes;
         _proveedorId = proveedorId;
         _bodegaId = bodegaId;
+        _metodoPago = metodoPago;
         _detalles
           ..clear()
           ..addAll(detalles);
@@ -113,6 +117,7 @@ class _CompraFormPageState extends ConsumerState<CompraFormPage> {
           proveedorId: _proveedorId,
           bodegaId: _bodegaId!,
           detalles: _detalles,
+          metodoPago: _metodoPago!,
         );
       } else {
         await notifier.actualizar(
@@ -120,6 +125,7 @@ class _CompraFormPageState extends ConsumerState<CompraFormPage> {
           proveedorId: _proveedorId,
           bodegaId: _bodegaId!,
           detalles: _detalles,
+          metodoPago: _metodoPago!,
         );
       }
       if (mounted) context.pop(true);
@@ -198,6 +204,29 @@ class _CompraFormPageState extends ConsumerState<CompraFormPage> {
                         onChanged: _guardando
                             ? null
                             : (value) => setState(() => _proveedorId = value),
+                      ),
+                      const SizedBox(height: 16),
+                      DropdownButtonFormField<String>(
+                        initialValue: _metodoPago,
+                        decoration: const InputDecoration(
+                          labelText: 'Método de pago',
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'efectivo',
+                            child: Text('Efectivo'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'transferencia',
+                            child: Text('Transferencia'),
+                          ),
+                        ],
+                        validator: (value) => value == null
+                            ? 'Selecciona el método de pago'
+                            : null,
+                        onChanged: _guardando
+                            ? null
+                            : (value) => setState(() => _metodoPago = value),
                       ),
                       const SizedBox(height: 16),
                       if (_bodegas.isEmpty)

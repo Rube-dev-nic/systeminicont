@@ -110,10 +110,10 @@ class _ProductoDetallePageState extends ConsumerState<ProductoDetallePage> {
                 ),
                 _dato(
                   'Estado',
-                  producto.estaAgotado
-                      ? 'Agotado'
-                      : (producto.stockBajo ? 'Stock bajo' : 'Disponible'),
-                  color: producto.estaAgotado || producto.stockBajo
+                  producto.estadoExistencias,
+                  color: producto.estaAgotado
+                      ? AppColors.error
+                      : producto.pocasDisponibles
                       ? AppColors.alerta
                       : AppColors.exito,
                 ),

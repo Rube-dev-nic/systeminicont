@@ -21,11 +21,13 @@ class ComprasNotifier extends StateNotifier<List<Compra>> {
     required String bodegaId,
     String? proveedorId,
     required List<CompraDetalle> detalles,
+    required String metodoPago,
   }) async {
     await _repository.registrarCompra(
       bodegaId: bodegaId,
       proveedorId: proveedorId,
       detalles: detalles,
+      metodoPago: metodoPago,
     );
     await cargar();
   }
@@ -35,12 +37,14 @@ class ComprasNotifier extends StateNotifier<List<Compra>> {
     required String bodegaId,
     String? proveedorId,
     required List<CompraDetalle> detalles,
+    required String metodoPago,
   }) async {
     await _repository.actualizarCompra(
       compraId: compraId,
       bodegaId: bodegaId,
       proveedorId: proveedorId,
       detalles: detalles,
+      metodoPago: metodoPago,
     );
     await cargar();
   }
