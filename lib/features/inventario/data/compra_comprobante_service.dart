@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -10,8 +12,24 @@ class CompraComprobanteService {
     required Compra compra,
     required List<CompraDetalle> detalles,
   }) async {
-    final folio = compra.folio;
-    final fileName = 'comprobante_$folio.pdf';
+    final fileName = 'comprobante_${compra.folio}.pdf';
+    final bytes = await generar(compra: compra, detalles: detalles);
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [
+          XFile.fromData(bytes, mimeType: 'application/pdf', name: fileName),
+        ],
+        fileNameOverrides: [fileName],
+        subject: 'Comprobante de compra ${compra.folio}',
+        text: 'Comprobante interno de compra ${compra.folio}',
+      ),
+    );
+  }
+
+  Future<Uint8List> generar({
+    required Compra compra,
+    required List<CompraDetalle> detalles,
+  }) async {
     final documento = pw.Document();
     documento.addPage(
       pw.MultiPage(
@@ -36,7 +54,7 @@ class CompraComprobanteService {
         ),
         build: (context) => [
           pw.SizedBox(height: 16),
-          pw.Text('Folio: $folio'),
+          pw.Text('Folio: ${compra.folio}'),
           pw.Text(
             'Fecha: ${DateFormat('dd/MM/yyyy HH:mm').format(compra.fecha.toLocal())}',
           ),
@@ -88,17 +106,7 @@ class CompraComprobanteService {
       ),
     );
 
-    final bytes = await documento.save();
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [
-          XFile.fromData(bytes, mimeType: 'application/pdf', name: fileName),
-        ],
-        fileNameOverrides: [fileName],
-        subject: 'Comprobante de compra $folio',
-        text: 'Comprobante interno de compra $folio',
-      ),
-    );
+    return documento.save();
   }
 
   String _metodoPago(String? metodo) => switch (metodo) {
