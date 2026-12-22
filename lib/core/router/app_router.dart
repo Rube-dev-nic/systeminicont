@@ -19,8 +19,16 @@ import 'package:system_inicont/features/productos/presentacion/pages/proveedor_f
 import 'package:system_inicont/features/productos/presentacion/pages/productos_page.dart';
 import 'package:system_inicont/features/productos/presentacion/pages/producto_form_page.dart';
 import 'package:system_inicont/features/productos/presentacion/pages/producto_detalle_page.dart';
+import 'package:system_inicont/features/productos/presentacion/pages/listas_precios_page.dart';
+import 'package:system_inicont/features/productos/presentacion/pages/lista_precio_form_page.dart';
+import 'package:system_inicont/features/productos/presentacion/pages/lista_precio_detalle_page.dart';
+import 'package:system_inicont/features/productos/presentacion/pages/etiquetas_codigo_barras_page.dart';
+import 'package:system_inicont/features/productos/presentacion/pages/codigos_barras_page.dart';
+import 'package:system_inicont/features/productos/presentacion/widgets/formulario_variantes.dart';
 import 'package:system_inicont/features/productos/data/models/categoria.dart';
 import 'package:system_inicont/features/productos/data/models/proveedor.dart';
+import 'package:system_inicont/features/productos/data/models/lista_precio.dart';
+import 'package:system_inicont/features/productos/data/models/variante.dart';
 import 'package:system_inicont/features/inventario/presentacion/pages/compras_page.dart';
 import 'package:system_inicont/features/inventario/presentacion/pages/compra_form_page.dart';
 import 'package:system_inicont/features/inventario/presentacion/pages/inventario_page.dart';
@@ -118,6 +126,44 @@ final routerProvider = Provider<GoRouter>((ref) {
           final proveedor = state.extra as Proveedor?;
           return ProveedorFormPage(proveedor: proveedor);
         },
+      ),
+      GoRoute(
+        path: '/productos/lista-precios',
+        builder: (context, state) => const ListasPreciosPage(),
+      ),
+      GoRoute(
+        path: '/productos/lista-precios/nuevo',
+        builder: (context, state) =>
+            ListaPrecioFormPage(lista: state.extra as ListaPrecio?),
+      ),
+      GoRoute(
+        path: '/productos/lista-precios/:id',
+        builder: (context, state) => ListaPrecioDetallePage(
+          listaId: state.pathParameters['id'] ?? '',
+          lista: state.extra as ListaPrecio?,
+        ),
+      ),
+      GoRoute(
+        path: '/productos/codigos-barras',
+        builder: (context, state) => const EtiquetasCodigoBarrasPage(),
+      ),
+      GoRoute(
+        path: '/productos/variantes/:id/codigos-barras',
+        builder: (context, state) =>
+            CodigosBarrasPage(varianteId: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: '/productos/:productoId/variantes/nueva',
+        builder: (context, state) => FormularioVariantesPage(
+          productoId: state.pathParameters['productoId'] ?? '',
+        ),
+      ),
+      GoRoute(
+        path: '/productos/:productoId/variantes/:varianteId/editar',
+        builder: (context, state) => FormularioVariantesPage(
+          productoId: state.pathParameters['productoId'] ?? '',
+          variante: state.extra as Variante?,
+        ),
       ),
       GoRoute(
         path: '/productos/:id/editar',

@@ -5,6 +5,7 @@ import 'package:system_inicont/core/errors/manejo_errores.dart';
 import 'package:system_inicont/core/theme/app_colors.dart';
 import 'package:system_inicont/core/widgets/pop_scope_wrapper.dart';
 import 'package:system_inicont/features/productos/presentacion/widgets/producto_imagen.dart';
+import 'package:system_inicont/features/productos/presentacion/widgets/variantes_producto_section.dart';
 import 'package:system_inicont/features/productos/presentacion/providers/productos_provider.dart';
 
 class ProductoDetallePage extends ConsumerStatefulWidget {
@@ -118,6 +119,8 @@ class _ProductoDetallePageState extends ConsumerState<ProductoDetallePage> {
                       : AppColors.exito,
                 ),
                 _dato('Activo', producto.activo ? 'Sí' : 'No'),
+                const SizedBox(height: 8),
+                VariantesProductoSection(productoId: producto.id),
                 const SizedBox(height: 24),
                 Row(
                   children: [

@@ -1,0 +1,1104 @@
+-- =====================================================================
+--  SISTEMA DE INVENTARIO + POS  ·  Supabase (PostgreSQL)
+--  Cómo usarlo: Supabase → SQL Editor → pegar todo → Run
+--  Contenido:
+--    0. Enums y funciones de ayuda (schema "app", no expuesto por la API)
+--    1. Tablas por módulo
+--    2. Triggers (kardex, caja, crédito, devoluciones, auditoría, registro)
+--    3. Datos iniciales (monedas, métodos de pago, permisos)
+--    4. Seguridad: Row Level Security
+--    5. Índices, vistas de analítica y permisos finales
+-- =====================================================================
+
+set check_function_bodies = off;
+create schema if not exists app;
+
+-- ---------------------------------------------------------------------
+-- 0. ENUMS
+-- ---------------------------------------------------------------------
+create type estado_licencia as enum ('activa', 'solo_lectura', 'bloqueada');
+create type tipo_venta      as enum ('contado', 'credito');
+create type estado_venta    as enum ('emitida', 'anulada');
+create type tipo_mov_inv    as enum ('compra', 'venta', 'devolucion', 'ajuste', 'traslado_salida', 'traslado_entrada');
+create type estado_cxc      as enum ('pendiente', 'parcial', 'pagada', 'vencida', 'anulada');
+create type tipo_mov_caja   as enum ('ingreso', 'egreso');
+create type estado_turno    as enum ('abierto', 'cerrado');
+
+-- ---------------------------------------------------------------------
+-- 0. FUNCIONES DE AYUDA (las usan las políticas RLS y los DEFAULT)
+-- ---------------------------------------------------------------------
+
+-- Organización del usuario que hace la consulta
+create or replace function app.org_id() returns uuid
+language sql stable security definer set search_path = '' as $$
+  select organizacion_id from public.perfiles where id = auth.uid() and activo
+$$;
+
+-- ¿El usuario tiene este permiso? (a través de sus roles)
+create or replace function app.tiene_permiso(p_modulo text, p_accion text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1
+    from public.usuario_roles ur
+    join public.rol_permisos rp on rp.rol_id = ur.rol_id
+    join public.permisos p      on p.id = rp.permiso_id
+    where ur.usuario_id = auth.uid()
+      and p.modulo = p_modulo
+      and p.accion = p_accion
+  )
+$$;
+
+-- ¿La licencia permite ESCRIBIR? (si expira o está en solo_lectura → false)
+create or replace function app.licencia_activa() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.licencias l
+    where l.organizacion_id = app.org_id()
+      and l.estado = 'activa'
+      and l.fecha_vencimiento >= current_date
+  )
+$$;
+
+-- =====================================================================
+-- 1. TABLAS
+-- =====================================================================
+
+-- ------------------------- SISTEMA -----------------------------------
+create table monedas (
+  codigo text primary key,              -- NIO, USD
+  nombre text not null,
+  simbolo text not null
+);
+
+create table organizaciones (
+  id uuid primary key default gen_random_uuid(),
+  nombre text not null,
+  ruc text,
+  razon_social text,
+  direccion text,
+  logo_url text,                        -- guardar el logo en Supabase Storage
+  moneda_base text not null default 'NIO' references monedas(codigo),
+  creado_en timestamptz not null default now()
+);
+
+-- Perfil de usuario: 1 a 1 con auth.users (el login lo maneja Supabase Auth)
+create table perfiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  organizacion_id uuid not null references organizaciones(id),
+  nombre text not null,
+  telefono text,
+  activo boolean not null default true,
+  preferencias jsonb not null default '{}',   -- tema, idioma, vista cliente, etc.
+  creado_en timestamptz not null default now()
+);
+
+create table sucursales (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  nombre text not null,
+  direccion text,
+  telefono text
+);
+
+create table licencias (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null unique references organizaciones(id),
+  clave_unica text not null unique,
+  plan text not null default 'prueba',
+  fecha_inicio date not null default current_date,
+  fecha_vencimiento date not null,
+  estado estado_licencia not null default 'activa',
+  max_dispositivos int not null default 2
+);
+
+create table dispositivos (
+  id uuid primary key default gen_random_uuid(),
+  licencia_id uuid not null references licencias(id) on delete cascade,
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  huella text not null,                 -- huella del dispositivo (anti-clonación)
+  nombre text,
+  autorizado boolean not null default true,
+  ultima_conexion timestamptz,
+  unique (licencia_id, huella)
+);
+
+create table perifericos (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  sucursal_id uuid references sucursales(id),
+  tipo text not null check (tipo in ('impresora_termica', 'lector_codigo', 'gaveta')),
+  conexion text not null check (conexion in ('bluetooth', 'usb', 'red', 'camara')),
+  configuracion jsonb not null default '{}'
+);
+
+create table integraciones (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  tipo text not null check (tipo in ('whatsapp', 'tienda_virtual', 'pasarela_pago')),
+  secreto_ref text,                     -- referencia a Supabase Vault, NUNCA la clave en texto plano
+  configuracion jsonb not null default '{}',
+  activa boolean not null default true
+);
+
+create table configuracion_comprobante (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  sucursal_id uuid references sucursales(id),
+  tipo text not null check (tipo in ('ticket_termico', 'factura_whatsapp')),
+  plantilla jsonb not null default '{}'
+);
+
+-- ------------------------- SEGURIDAD ---------------------------------
+create table roles (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  nombre text not null,
+  unique (organizacion_id, nombre)
+);
+
+create table permisos (                 -- catálogo global (igual para todos)
+  id uuid primary key default gen_random_uuid(),
+  modulo text not null,
+  accion text not null check (accion in ('ver', 'crear', 'editar', 'anular', 'exportar')),
+  unique (modulo, accion)
+);
+
+create table rol_permisos (
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  rol_id uuid not null references roles(id) on delete cascade,
+  permiso_id uuid not null references permisos(id) on delete cascade,
+  primary key (rol_id, permiso_id)
+);
+
+create table usuario_roles (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  usuario_id uuid not null references perfiles(id) on delete cascade,
+  rol_id uuid not null references roles(id) on delete cascade,
+  sucursal_id uuid references sucursales(id)      -- null = todas las sucursales
+);
+
+create table auditoria (
+  id bigint generated always as identity primary key,
+  organizacion_id uuid not null references organizaciones(id),
+  usuario_id uuid,
+  accion text not null,                 -- INSERT / UPDATE / DELETE
+  tabla text not null,
+  registro_id text,
+  datos_antes jsonb,
+  datos_despues jsonb,
+  ip text,
+  fecha timestamptz not null default now()
+);
+
+create table respaldos (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null references organizaciones(id),
+  fecha timestamptz not null default now(),
+  ubicacion text,                       -- ruta en Storage / nube
+  tamano_bytes bigint,
+  estado text not null default 'completado'
+);
+
+-- ------------------------- CATÁLOGO ----------------------------------
+create table categorias (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  nombre text not null,
+  categoria_padre_id uuid references categorias(id)
+);
+
+create table productos (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  categoria_id uuid references categorias(id),
+  nombre text not null,
+  descripcion text,
+  imagen_url text,
+  maneja_lotes boolean not null default false,
+  maneja_series boolean not null default false,
+  activo boolean not null default true,
+  creado_en timestamptz not null default now()
+);
+
+-- Todo (stock, ventas, precios) apunta a la VARIANTE, no al producto
+create table variantes (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  producto_id uuid not null references productos(id) on delete cascade,
+  sku text not null,
+  talla text,
+  color text,
+  costo numeric(14,4) not null default 0,
+  precio numeric(14,2) not null default 0,
+  stock_minimo numeric(14,3) not null default 0,
+  activo boolean not null default true,
+  unique (organizacion_id, sku)
+);
+
+create table codigos_barras (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  variante_id uuid not null references variantes(id) on delete cascade,
+  codigo text not null,
+  unique (organizacion_id, codigo)
+);
+
+create table proveedores (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  nombre text not null,
+  telefono text,
+  correo text
+);
+
+create table producto_proveedor (
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  variante_id uuid not null references variantes(id) on delete cascade,
+  proveedor_id uuid not null references proveedores(id) on delete cascade,
+  costo_ultimo numeric(14,4),
+  codigo_proveedor text,
+  primary key (variante_id, proveedor_id)
+);
+
+-- ------------------------- INVENTARIO --------------------------------
+create table bodegas (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  sucursal_id uuid not null references sucursales(id),
+  nombre text not null
+);
+
+-- Stock actual por bodega. NUNCA se edita a mano: lo mueve el kardex (trigger).
+create table stock (
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  variante_id uuid not null references variantes(id),
+  bodega_id uuid not null references bodegas(id),
+  cantidad numeric(14,3) not null default 0
+    check (cantidad >= 0),              -- quitar este check si permites vender en negativo
+  primary key (variante_id, bodega_id)
+);
+
+create table lotes (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  variante_id uuid not null references variantes(id),
+  codigo_lote text not null,
+  fecha_vencimiento date,
+  costo numeric(14,4)
+);
+
+create table stock_lotes (
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  lote_id uuid not null references lotes(id),
+  bodega_id uuid not null references bodegas(id),
+  cantidad numeric(14,3) not null default 0 check (cantidad >= 0),
+  primary key (lote_id, bodega_id)
+);
+
+create table numeros_serie (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  variante_id uuid not null references variantes(id),
+  serie text not null,
+  bodega_id uuid references bodegas(id),
+  estado text not null default 'disponible' check (estado in ('disponible', 'vendido', 'danado')),
+  unique (organizacion_id, serie)
+);
+
+-- KARDEX: historial de TODO movimiento (+ entra, − sale)
+create table movimientos_inventario (
+  id bigint generated always as identity primary key,
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  variante_id uuid not null references variantes(id),
+  bodega_id uuid not null references bodegas(id),
+  lote_id uuid references lotes(id),
+  tipo tipo_mov_inv not null,
+  cantidad numeric(14,3) not null check (cantidad <> 0),
+  costo_unitario numeric(14,4),
+  saldo_resultante numeric(14,3),       -- lo llena el trigger
+  referencia_tipo text,                 -- 'venta', 'compra', 'anulacion', 'traslado'...
+  referencia_id uuid,
+  usuario_id uuid default auth.uid() references perfiles(id),
+  fecha timestamptz not null default now()
+);
+
+create table traslados (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  bodega_origen_id uuid not null references bodegas(id),
+  bodega_destino_id uuid not null references bodegas(id),
+  usuario_id uuid default auth.uid() references perfiles(id),
+  fecha timestamptz not null default now(),
+  check (bodega_origen_id <> bodega_destino_id)
+);
+
+create table traslado_detalle (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  traslado_id uuid not null references traslados(id) on delete cascade,
+  variante_id uuid not null references variantes(id),
+  cantidad numeric(14,3) not null check (cantidad > 0)
+);
+
+create table compras (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  proveedor_id uuid references proveedores(id),
+  bodega_id uuid not null references bodegas(id),
+  total numeric(14,2) not null default 0,
+  usuario_id uuid default auth.uid() references perfiles(id),
+  fecha timestamptz not null default now()
+);
+
+create table compra_detalle (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  compra_id uuid not null references compras(id) on delete cascade,
+  variante_id uuid not null references variantes(id),
+  cantidad numeric(14,3) not null check (cantidad > 0),
+  costo_unitario numeric(14,4) not null
+);
+
+-- ------------------------- CLIENTES / CRM ----------------------------
+create table clientes (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  nombre text not null,
+  telefono text,
+  correo text,
+  tipo text not null default 'nuevo' check (tipo in ('nuevo', 'frecuente', 'mayorista')),
+  limite_credito numeric(14,2) not null default 0,
+  dias_credito int not null default 30,
+  puntos int not null default 0,
+  creado_en timestamptz not null default now()
+);
+
+create table segmentos (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  nombre text not null,
+  reglas jsonb not null default '{}'    -- ej: {"compras_min": 5, "dias_sin_comprar": 60}
+);
+
+create table cliente_segmento (
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  cliente_id uuid not null references clientes(id) on delete cascade,
+  segmento_id uuid not null references segmentos(id) on delete cascade,
+  primary key (cliente_id, segmento_id)
+);
+
+create table interacciones_soporte (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  cliente_id uuid not null references clientes(id) on delete cascade,
+  usuario_id uuid default auth.uid() references perfiles(id),
+  canal text,                           -- whatsapp, llamada, tienda
+  nota text,
+  fecha timestamptz not null default now()
+);
+
+create table campanas (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  segmento_id uuid references segmentos(id),
+  nombre text not null,
+  tipo text not null check (tipo in ('descuento', 'puntos', 'promocion')),
+  valor numeric(14,2),
+  fecha_inicio date,
+  fecha_fin date
+);
+
+-- ------------------------- PRECIOS Y PROMOCIONES ---------------------
+create table metodos_pago (
+  codigo text primary key,              -- efectivo, tarjeta, transferencia
+  nombre text not null
+);
+
+create table tipos_cambio (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  moneda_origen text not null references monedas(codigo),
+  moneda_destino text not null references monedas(codigo),
+  tasa numeric(14,6) not null,
+  fecha date not null default current_date,
+  unique (organizacion_id, moneda_origen, moneda_destino, fecha)
+);
+
+create table listas_precios (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  nombre text not null                  -- público, mayorista...
+);
+
+create table lista_precio_items (
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  lista_id uuid not null references listas_precios(id) on delete cascade,
+  variante_id uuid not null references variantes(id) on delete cascade,
+  precio numeric(14,2) not null,
+  primary key (lista_id, variante_id)
+);
+
+create table promociones (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  nombre text not null,
+  tipo text not null check (tipo in ('porcentaje', 'monto')),
+  valor numeric(14,2) not null,
+  fecha_inicio date,
+  fecha_fin date,
+  aplica_a jsonb not null default '{}', -- ej: {"categorias": ["..."], "variantes": ["..."]}
+  activa boolean not null default true
+);
+
+-- ------------------------- CAJA --------------------------------------
+create table cajas (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  sucursal_id uuid not null references sucursales(id),
+  dispositivo_id uuid references dispositivos(id),
+  nombre text not null
+);
+
+create table turnos_caja (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  caja_id uuid not null references cajas(id),
+  usuario_id uuid not null default auth.uid() references perfiles(id),
+  fondo_inicial numeric(14,2) not null default 0,
+  fecha_apertura timestamptz not null default now(),
+  fecha_cierre timestamptz,
+  estado estado_turno not null default 'abierto'
+);
+-- Solo un turno abierto por caja
+create unique index uq_turno_abierto on turnos_caja (caja_id) where estado = 'abierto';
+
+-- ------------------------- VENTAS ------------------------------------
+create table ventas (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  sucursal_id uuid not null references sucursales(id),
+  turno_id uuid not null references turnos_caja(id),   -- sin turno abierto no hay venta
+  cliente_id uuid references clientes(id),
+  usuario_id uuid not null default auth.uid() references perfiles(id),
+  numero bigint generated always as identity,
+  fecha timestamptz not null default now(),
+  subtotal numeric(14,2) not null default 0,
+  descuento numeric(14,2) not null default 0,
+  impuesto numeric(14,2) not null default 0,
+  total numeric(14,2) not null default 0,
+  moneda text not null default 'NIO' references monedas(codigo),
+  tipo_cambio numeric(14,6) not null default 1,
+  tipo tipo_venta not null default 'contado',
+  estado estado_venta not null default 'emitida',
+  motivo_anulacion text
+);
+
+create table venta_detalle (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  venta_id uuid not null references ventas(id) on delete cascade,
+  variante_id uuid not null references variantes(id),
+  bodega_id uuid not null references bodegas(id),
+  lote_id uuid references lotes(id),
+  cantidad numeric(14,3) not null check (cantidad > 0),
+  precio_unitario numeric(14,2) not null,
+  descuento numeric(14,2) not null default 0,       -- monto total de descuento de la línea
+  promocion_id uuid references promociones(id),
+  costo_unitario numeric(14,4)                      -- se congela al vender (para el margen)
+);
+
+create table pagos (                    -- varios pagos por venta = pago mixto
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  venta_id uuid not null references ventas(id) on delete cascade,
+  metodo_pago text not null references metodos_pago(codigo),
+  moneda text not null references monedas(codigo),
+  monto numeric(14,2) not null,
+  monto_recibido numeric(14,2),
+  vuelto numeric(14,2) not null default 0,
+  referencia text
+);
+
+create table comprobantes (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  venta_id uuid not null references ventas(id) on delete cascade,
+  tipo text not null check (tipo in ('ticket_termico', 'factura_whatsapp')),
+  numero text,
+  enviado_whatsapp boolean not null default false,
+  fecha_envio timestamptz
+);
+
+create table puntos_movimientos (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  cliente_id uuid not null references clientes(id) on delete cascade,
+  venta_id uuid references ventas(id),
+  puntos int not null,                  -- + gana, − canjea
+  fecha timestamptz not null default now()
+);
+
+-- ------------------------- CRÉDITO (FIADO) ---------------------------
+create table cuentas_por_cobrar (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  venta_id uuid not null unique references ventas(id),
+  cliente_id uuid not null references clientes(id),
+  monto_total numeric(14,2) not null,
+  saldo numeric(14,2) not null check (saldo >= 0),
+  fecha_vencimiento date not null,
+  estado estado_cxc not null default 'pendiente'
+);
+
+create table abonos (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  cuenta_id uuid not null references cuentas_por_cobrar(id),
+  turno_id uuid references turnos_caja(id),
+  usuario_id uuid default auth.uid() references perfiles(id),
+  metodo_pago text not null references metodos_pago(codigo),
+  monto numeric(14,2) not null check (monto > 0),
+  fecha timestamptz not null default now()
+);
+
+-- ------------------------- DEVOLUCIONES ------------------------------
+create table devoluciones (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  venta_id uuid not null references ventas(id),
+  usuario_id uuid default auth.uid() references perfiles(id),
+  tipo text not null check (tipo in ('total', 'parcial')),
+  motivo text,
+  fecha timestamptz not null default now()
+);
+
+create table devolucion_detalle (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  devolucion_id uuid not null references devoluciones(id) on delete cascade,
+  venta_detalle_id uuid not null references venta_detalle(id),
+  cantidad numeric(14,3) not null check (cantidad > 0),
+  reingresa_stock boolean not null default true    -- false si el producto no es apto
+);
+
+create table notas_credito (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  devolucion_id uuid not null references devoluciones(id),
+  cliente_id uuid references clientes(id),
+  numero text,
+  monto numeric(14,2) not null,
+  saldo_disponible numeric(14,2) not null,
+  fecha timestamptz not null default now()
+);
+
+-- ------------------------- CAJA: MOVIMIENTOS Y ARQUEO ----------------
+create table movimientos_caja (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  turno_id uuid not null references turnos_caja(id),
+  usuario_id uuid default auth.uid() references perfiles(id),
+  tipo tipo_mov_caja not null,
+  moneda text not null default 'NIO' references monedas(codigo),
+  monto numeric(14,2) not null check (monto > 0),
+  motivo text not null,                 -- movimiento justificado
+  fecha timestamptz not null default now()
+);
+
+create table arqueos (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  turno_id uuid not null unique references turnos_caja(id),
+  esperado_efectivo numeric(14,2) not null default 0,   -- lo calcula el sistema
+  declarado_efectivo numeric(14,2) not null default 0,  -- lo cuenta el cajero
+  esperado_tarjeta numeric(14,2) not null default 0,
+  esperado_transferencia numeric(14,2) not null default 0,
+  diferencia numeric(14,2) generated always as (declarado_efectivo - esperado_efectivo) stored,
+  fecha timestamptz not null default now()
+);
+
+create table arqueo_detalle (           -- conteo por billetes y monedas
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  arqueo_id uuid not null references arqueos(id) on delete cascade,
+  moneda text not null references monedas(codigo),
+  denominacion numeric(14,2) not null,
+  cantidad int not null check (cantidad >= 0)
+);
+
+-- ------------------------- OMNICANAL ---------------------------------
+create table pedidos_online (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  cliente_id uuid references clientes(id),
+  venta_id uuid references ventas(id),  -- se llena cuando el pedido se confirma
+  estado text not null default 'pendiente' check (estado in ('pendiente', 'pagado', 'enviado', 'cancelado')),
+  total numeric(14,2) not null default 0,
+  comprobante_url text,                 -- foto de la transferencia (Storage)
+  fecha timestamptz not null default now()
+);
+
+create table pedido_detalle (
+  id uuid primary key default gen_random_uuid(),
+  organizacion_id uuid not null default app.org_id() references organizaciones(id),
+  pedido_id uuid not null references pedidos_online(id) on delete cascade,
+  variante_id uuid not null references variantes(id),
+  cantidad numeric(14,3) not null check (cantidad > 0),
+  precio numeric(14,2) not null
+);
+
+-- =====================================================================
+-- 2. TRIGGERS
+-- =====================================================================
+
+-- 2.1 KARDEX → STOCK: cada movimiento actualiza el stock y guarda el saldo
+create or replace function app.aplicar_movimiento() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare v_saldo numeric;
+begin
+  insert into public.stock (organizacion_id, variante_id, bodega_id, cantidad)
+  values (new.organizacion_id, new.variante_id, new.bodega_id, new.cantidad)
+  on conflict (variante_id, bodega_id)
+  do update set cantidad = public.stock.cantidad + excluded.cantidad
+  returning cantidad into v_saldo;
+
+  new.saldo_resultante := v_saldo;
+  return new;
+end $$;
+
+create trigger trg_kardex before insert on movimientos_inventario
+for each row execute function app.aplicar_movimiento();
+
+-- 2.2 VENTA (línea) → salida de inventario + congela el costo
+create or replace function app.salida_por_venta() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.costo_unitario is null then
+    select costo into new.costo_unitario from public.variantes where id = new.variante_id;
+  end if;
+
+  insert into public.movimientos_inventario
+    (organizacion_id, variante_id, bodega_id, lote_id, tipo, cantidad, costo_unitario, referencia_tipo, referencia_id)
+  values
+    (new.organizacion_id, new.variante_id, new.bodega_id, new.lote_id,
+     'venta', -new.cantidad, new.costo_unitario, 'venta', new.venta_id);
+  return new;
+end $$;
+
+create trigger trg_salida_venta before insert on venta_detalle
+for each row execute function app.salida_por_venta();
+
+-- 2.3 VENTA: exige turno abierto y valida el límite de crédito
+create or replace function app.validar_venta() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_estado public.estado_turno;
+  v_limite numeric;
+  v_deuda numeric;
+begin
+  select estado into v_estado from public.turnos_caja where id = new.turno_id;
+  if v_estado is distinct from 'abierto' then
+    raise exception 'No hay un turno de caja abierto: no se pueden registrar ventas';
+  end if;
+
+  if new.tipo = 'credito' then
+    if new.cliente_id is null then
+      raise exception 'Una venta a crédito requiere un cliente';
+    end if;
+    select limite_credito into v_limite from public.clientes where id = new.cliente_id;
+    select coalesce(sum(saldo), 0) into v_deuda
+      from public.cuentas_por_cobrar
+      where cliente_id = new.cliente_id and estado in ('pendiente', 'parcial', 'vencida');
+    if v_deuda + new.total > v_limite then
+      raise exception 'La venta supera el límite de crédito del cliente';
+    end if;
+  end if;
+  return new;
+end $$;
+
+create trigger trg_validar_venta before insert on ventas
+for each row execute function app.validar_venta();
+
+-- 2.4 VENTA A CRÉDITO → crea la cuenta por cobrar
+create or replace function app.crear_cuenta_por_cobrar() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.cuentas_por_cobrar
+    (organizacion_id, venta_id, cliente_id, monto_total, saldo, fecha_vencimiento)
+  select new.organizacion_id, new.id, new.cliente_id, new.total, new.total,
+         current_date + c.dias_credito
+  from public.clientes c where c.id = new.cliente_id;
+  return null;
+end $$;
+
+create trigger trg_crear_cxc after insert on ventas
+for each row when (new.tipo = 'credito') execute function app.crear_cuenta_por_cobrar();
+
+-- 2.5 ANULAR VENTA → devuelve el stock y cierra la cuenta por cobrar
+create or replace function app.revertir_venta() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if old.estado = 'emitida' and new.estado = 'anulada' then
+    insert into public.movimientos_inventario
+      (organizacion_id, variante_id, bodega_id, lote_id, tipo, cantidad, costo_unitario, referencia_tipo, referencia_id)
+    select d.organizacion_id, d.variante_id, d.bodega_id, d.lote_id,
+           'devolucion'::public.tipo_mov_inv, d.cantidad, d.costo_unitario, 'anulacion', new.id
+    from public.venta_detalle d where d.venta_id = new.id;
+
+    update public.cuentas_por_cobrar
+       set saldo = 0, estado = 'anulada' where venta_id = new.id;
+  end if;
+  return null;
+end $$;
+
+create trigger trg_revertir_venta after update of estado on ventas
+for each row execute function app.revertir_venta();
+
+-- 2.6 ABONO → baja el saldo de la cuenta
+create or replace function app.aplicar_abono() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare v_saldo numeric;
+begin
+  select saldo into v_saldo from public.cuentas_por_cobrar where id = new.cuenta_id for update;
+  if new.monto > v_saldo then
+    raise exception 'El abono (%) supera el saldo pendiente (%)', new.monto, v_saldo;
+  end if;
+
+  update public.cuentas_por_cobrar
+     set saldo = saldo - new.monto,
+         estado = case when saldo - new.monto = 0
+                       then 'pagada'::public.estado_cxc
+                       else 'parcial'::public.estado_cxc end
+   where id = new.cuenta_id;
+  return new;
+end $$;
+
+create trigger trg_abono before insert on abonos
+for each row execute function app.aplicar_abono();
+
+-- 2.7 DEVOLUCIÓN → reingresa stock solo si el producto es apto
+create or replace function app.reingresar_devolucion() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.movimientos_inventario
+    (organizacion_id, variante_id, bodega_id, lote_id, tipo, cantidad, costo_unitario, referencia_tipo, referencia_id)
+  select new.organizacion_id, d.variante_id, d.bodega_id, d.lote_id,
+         'devolucion'::public.tipo_mov_inv, new.cantidad, d.costo_unitario, 'devolucion', new.devolucion_id
+  from public.venta_detalle d where d.id = new.venta_detalle_id;
+  return null;
+end $$;
+
+create trigger trg_devolucion after insert on devolucion_detalle
+for each row when (new.reingresa_stock) execute function app.reingresar_devolucion();
+
+-- 2.8 COMPRA → entrada de inventario
+create or replace function app.entrada_por_compra() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.movimientos_inventario
+    (organizacion_id, variante_id, bodega_id, tipo, cantidad, costo_unitario, referencia_tipo, referencia_id)
+  select new.organizacion_id, new.variante_id, c.bodega_id,
+         'compra'::public.tipo_mov_inv, new.cantidad, new.costo_unitario, 'compra', new.compra_id
+  from public.compras c where c.id = new.compra_id;
+  return null;
+end $$;
+
+create trigger trg_compra after insert on compra_detalle
+for each row execute function app.entrada_por_compra();
+
+-- 2.9 TRASLADO → salida en origen + entrada en destino
+create or replace function app.mover_traslado() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare v_origen uuid; v_destino uuid;
+begin
+  select bodega_origen_id, bodega_destino_id into v_origen, v_destino
+    from public.traslados where id = new.traslado_id;
+
+  insert into public.movimientos_inventario
+    (organizacion_id, variante_id, bodega_id, tipo, cantidad, referencia_tipo, referencia_id)
+  values
+    (new.organizacion_id, new.variante_id, v_origen,  'traslado_salida',  -new.cantidad, 'traslado', new.traslado_id),
+    (new.organizacion_id, new.variante_id, v_destino, 'traslado_entrada',  new.cantidad, 'traslado', new.traslado_id);
+  return null;
+end $$;
+
+create trigger trg_traslado after insert on traslado_detalle
+for each row execute function app.mover_traslado();
+
+-- 2.10 AUDITORÍA en cada acción crítica (con IP)
+create or replace function app.auditar() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare v_row jsonb := case when tg_op = 'DELETE' then to_jsonb(old) else to_jsonb(new) end;
+begin
+  insert into public.auditoria
+    (organizacion_id, usuario_id, accion, tabla, registro_id, datos_antes, datos_despues, ip)
+  values
+    ((v_row->>'organizacion_id')::uuid, auth.uid(), tg_op, tg_table_name, v_row->>'id',
+     case when tg_op in ('UPDATE', 'DELETE') then to_jsonb(old) end,
+     case when tg_op in ('INSERT', 'UPDATE') then to_jsonb(new) end,
+     nullif(current_setting('request.headers', true), '')::json->>'x-forwarded-for');
+  return null;
+end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'productos', 'variantes', 'ventas', 'pagos', 'devoluciones', 'notas_credito',
+    'abonos', 'movimientos_caja', 'turnos_caja', 'arqueos', 'usuario_roles', 'licencias'
+  ] loop
+    execute format(
+      'create trigger trg_auditoria after insert or update or delete on public.%I
+       for each row execute function app.auditar()', t);
+  end loop;
+end $$;
+
+-- 2.11 REGISTRO DE USUARIO NUEVO
+--  · Registro normal  → crea organización, licencia de prueba (30 días), roles y perfil admin
+--  · Usuario invitado → solo se crea el perfil (la org viene en app_metadata, que el cliente
+--    NO puede falsificar; la invitación debe hacerse desde una Edge Function con service_role)
+create or replace function app.nuevo_usuario() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare v_org uuid; v_admin uuid; v_cajero uuid;
+begin
+  v_org := nullif(new.raw_app_meta_data->>'organizacion_id', '')::uuid;
+
+  if v_org is not null then
+    insert into public.perfiles (id, organizacion_id, nombre)
+    values (new.id, v_org, coalesce(new.raw_user_meta_data->>'nombre', new.email));
+    return new;
+  end if;
+
+  insert into public.organizaciones (nombre)
+  values (coalesce(new.raw_user_meta_data->>'organizacion', 'Mi negocio'))
+  returning id into v_org;
+
+  insert into public.licencias (organizacion_id, clave_unica, plan, fecha_vencimiento)
+  values (v_org, gen_random_uuid()::text, 'prueba', current_date + 30);
+
+  insert into public.perfiles (id, organizacion_id, nombre)
+  values (new.id, v_org, coalesce(new.raw_user_meta_data->>'nombre', new.email));
+
+  insert into public.roles (organizacion_id, nombre) values (v_org, 'Administrador') returning id into v_admin;
+  insert into public.roles (organizacion_id, nombre) values (v_org, 'Cajero')        returning id into v_cajero;
+
+  insert into public.rol_permisos (organizacion_id, rol_id, permiso_id)
+  select v_org, v_admin, id from public.permisos;
+
+  insert into public.rol_permisos (organizacion_id, rol_id, permiso_id)
+  select v_org, v_cajero, id from public.permisos
+  where (modulo in ('ventas', 'clientes', 'caja', 'credito') and accion in ('ver', 'crear', 'editar'))
+     or (modulo in ('productos', 'inventario') and accion = 'ver');
+
+  insert into public.usuario_roles (organizacion_id, usuario_id, rol_id) values (v_org, new.id, v_admin);
+  return new;
+end $$;
+
+create trigger trg_nuevo_usuario after insert on auth.users
+for each row execute function app.nuevo_usuario();
+
+-- =====================================================================
+-- 3. DATOS INICIALES
+-- =====================================================================
+insert into monedas (codigo, nombre, simbolo) values
+  ('NIO', 'Córdoba', 'C$'),
+  ('USD', 'Dólar',   '$');
+
+insert into metodos_pago (codigo, nombre) values
+  ('efectivo', 'Efectivo'),
+  ('tarjeta', 'Tarjeta (voucher POS)'),
+  ('transferencia', 'Transferencia');
+
+insert into permisos (modulo, accion)
+select m, a
+from unnest(array['productos', 'inventario', 'ventas', 'clientes', 'caja', 'credito',
+                  'devoluciones', 'reportes', 'usuarios', 'configuracion', 'auditoria']) m
+cross join unnest(array['ver', 'crear', 'editar', 'anular', 'exportar']) a;
+
+-- =====================================================================
+-- 4. SEGURIDAD: ROW LEVEL SECURITY
+--    Capa 1: solo ves filas de TU organización
+--    Capa 2: escribir exige permiso del rol + licencia activa
+--    insert → 'crear' · update → 'editar' (ventas: 'anular') · delete → 'anular'
+--    Las tablas financieras NO se pueden borrar (solo anular)
+-- =====================================================================
+do $$
+declare
+  par text; t text; modulo text;
+  sin_borrado text[] := array[
+    'ventas', 'venta_detalle', 'pagos', 'comprobantes', 'cuentas_por_cobrar', 'abonos',
+    'devoluciones', 'devolucion_detalle', 'notas_credito', 'movimientos_inventario',
+    'movimientos_caja', 'turnos_caja', 'arqueos', 'arqueo_detalle'
+  ];
+  pares text[] := array[
+    'sucursales:configuracion', 'perifericos:configuracion', 'integraciones:configuracion',
+    'configuracion_comprobante:configuracion', 'tipos_cambio:configuracion',
+    'roles:usuarios', 'rol_permisos:usuarios', 'usuario_roles:usuarios',
+    'categorias:productos', 'productos:productos', 'variantes:productos',
+    'codigos_barras:productos', 'proveedores:productos', 'producto_proveedor:productos',
+    'listas_precios:productos', 'lista_precio_items:productos',
+    'bodegas:inventario', 'lotes:inventario', 'stock_lotes:inventario', 'numeros_serie:inventario',
+    'movimientos_inventario:inventario', 'traslados:inventario', 'traslado_detalle:inventario',
+    'compras:inventario', 'compra_detalle:inventario',
+    'clientes:clientes', 'segmentos:clientes', 'cliente_segmento:clientes',
+    'interacciones_soporte:clientes', 'campanas:clientes', 'puntos_movimientos:clientes',
+    'promociones:ventas', 'ventas:ventas', 'venta_detalle:ventas', 'pagos:ventas',
+    'comprobantes:ventas', 'pedidos_online:ventas', 'pedido_detalle:ventas',
+    'cuentas_por_cobrar:credito', 'abonos:credito',
+    'devoluciones:devoluciones', 'devolucion_detalle:devoluciones', 'notas_credito:devoluciones',
+    'cajas:caja', 'turnos_caja:caja', 'movimientos_caja:caja', 'arqueos:caja', 'arqueo_detalle:caja'
+  ];
+begin
+  foreach par in array pares loop
+    t := split_part(par, ':', 1);
+    modulo := split_part(par, ':', 2);
+
+    execute format('alter table public.%I enable row level security', t);
+
+    execute format($p$
+      create policy org_select on public.%I for select to authenticated
+      using (organizacion_id = (select app.org_id()))$p$, t);
+
+    execute format($p$
+      create policy org_insert on public.%I for insert to authenticated
+      with check (organizacion_id = (select app.org_id())
+                  and (select app.licencia_activa())
+                  and (select app.tiene_permiso(%L, 'crear')))$p$, t, modulo);
+
+    execute format($p$
+      create policy org_update on public.%I for update to authenticated
+      using (organizacion_id = (select app.org_id())
+             and (select app.licencia_activa())
+             and (select app.tiene_permiso(%L, %L)))
+      with check (organizacion_id = (select app.org_id()))$p$,
+      t, modulo, case when t = 'ventas' then 'anular' else 'editar' end);
+
+    if not (t = any(sin_borrado)) then
+      execute format($p$
+        create policy org_delete on public.%I for delete to authenticated
+        using (organizacion_id = (select app.org_id())
+               and (select app.licencia_activa())
+               and (select app.tiene_permiso(%L, 'anular')))$p$, t, modulo);
+    end if;
+  end loop;
+end $$;
+
+-- Tablas con reglas especiales ------------------------------------------
+alter table organizaciones enable row level security;
+create policy org_select on organizaciones for select to authenticated
+  using (id = (select app.org_id()));
+create policy org_update on organizaciones for update to authenticated
+  using (id = (select app.org_id()) and (select app.tiene_permiso('configuracion', 'editar')));
+
+alter table perfiles enable row level security;
+create policy perfil_select on perfiles for select to authenticated
+  using (organizacion_id = (select app.org_id()));
+create policy perfil_update on perfiles for update to authenticated
+  using (organizacion_id = (select app.org_id())
+         and (id = (select auth.uid()) or (select app.tiene_permiso('usuarios', 'editar'))));
+
+-- Solo lectura para el usuario (las escribe el sistema / Edge Functions con service_role)
+alter table licencias   enable row level security;
+alter table dispositivos enable row level security;
+alter table stock       enable row level security;
+create policy org_select on licencias    for select to authenticated using (organizacion_id = (select app.org_id()));
+create policy org_select on dispositivos for select to authenticated using (organizacion_id = (select app.org_id()));
+create policy org_select on stock        for select to authenticated using (organizacion_id = (select app.org_id()));
+
+alter table respaldos enable row level security;
+create policy org_select on respaldos for select to authenticated
+  using (organizacion_id = (select app.org_id()) and (select app.tiene_permiso('configuracion', 'ver')));
+
+alter table auditoria enable row level security;
+create policy org_select on auditoria for select to authenticated
+  using (organizacion_id = (select app.org_id()) and (select app.tiene_permiso('auditoria', 'ver')));
+-- (sin políticas de insert/update/delete: la bitácora solo la escribe el trigger)
+
+-- Catálogos globales: todos pueden leer, nadie puede escribir desde la app
+alter table permisos     enable row level security;
+alter table monedas      enable row level security;
+alter table metodos_pago enable row level security;
+create policy leer_todos on permisos     for select to authenticated using (true);
+create policy leer_todos on monedas      for select to authenticated using (true);
+create policy leer_todos on metodos_pago for select to authenticated using (true);
+
+-- =====================================================================
+-- 5. ÍNDICES, VISTAS DE ANALÍTICA Y PERMISOS FINALES
+-- =====================================================================
+
+-- Índice por organizacion_id en todas las tablas (lo usa cada política RLS)
+do $$
+declare r record;
+begin
+  for r in
+    select c.table_name
+    from information_schema.columns c
+    join information_schema.tables t
+      on t.table_schema = c.table_schema and t.table_name = c.table_name
+    where c.table_schema = 'public' and c.column_name = 'organizacion_id'
+      and t.table_type = 'BASE TABLE'
+  loop
+    execute format('create index if not exists %I on public.%I (organizacion_id)',
+                   'idx_' || r.table_name || '_org', r.table_name);
+  end loop;
+end $$;
+
+-- Índices de las consultas más frecuentes
+create index idx_ventas_fecha            on ventas (organizacion_id, fecha desc);
+create index idx_ventas_cliente          on ventas (cliente_id);
+create index idx_ventas_turno            on ventas (turno_id);
+create index idx_venta_detalle_venta     on venta_detalle (venta_id);
+create index idx_venta_detalle_variante  on venta_detalle (variante_id);
+create index idx_pagos_venta             on pagos (venta_id);
+create index idx_kardex_variante         on movimientos_inventario (variante_id, bodega_id, fecha desc);
+create index idx_variantes_producto      on variantes (producto_id);
+create index idx_cxc_cliente             on cuentas_por_cobrar (cliente_id, estado);
+create index idx_cxc_vencimiento         on cuentas_por_cobrar (fecha_vencimiento) where saldo > 0;
+create index idx_abonos_cuenta           on abonos (cuenta_id);
+create index idx_auditoria_fecha         on auditoria (organizacion_id, fecha desc);
+create index idx_usuario_roles_usuario   on usuario_roles (usuario_id);
+
+-- VISTAS (security_invoker = respetan el RLS del usuario que consulta)
+create view v_ventas_diarias with (security_invoker = true) as
+select organizacion_id, sucursal_id,
+       (fecha at time zone 'America/Managua')::date as dia,
+       count(*)   as num_ventas,
+       sum(total) as ingresos_brutos
+from ventas
+where estado = 'emitida'
+group by 1, 2, 3;
+
+create view v_margen_producto with (security_invoker = true) as
+select d.organizacion_id, p.id as producto_id, p.nombre, p.categoria_id,
+       sum(d.cantidad) as unidades,
+       sum(d.cantidad * d.precio_unitario - d.descuento) as ingresos,
+       sum(d.cantidad * d.costo_unitario) as costo,
+       sum(d.cantidad * d.precio_unitario - d.descuento - d.cantidad * d.costo_unitario) as ganancia
+from venta_detalle d
+join ventas v    on v.id = d.venta_id and v.estado = 'emitida'
+join variantes x on x.id = d.variante_id
+join productos p on p.id = x.producto_id
+group by 1, 2, 3, 4;
+
+create view v_horas_pico with (security_invoker = true) as
+select organizacion_id,
+       extract(hour from fecha at time zone 'America/Managua')::int as hora,
+       count(*) as num_ventas,
+       sum(total) as total
+from ventas
+where estado = 'emitida'
+group by 1, 2;
+
+create view v_cartera_vencida with (security_invoker = true) as
+select c.organizacion_id, c.id as cuenta_id, cl.nombre as cliente, c.saldo,
+       c.fecha_vencimiento, (current_date - c.fecha_vencimiento) as dias_atraso
+from cuentas_por_cobrar c
+join clientes cl on cl.id = c.cliente_id
+where c.saldo > 0 and c.fecha_vencimiento < current_date;
+
+-- PERMISOS FINALES
+revoke all on all tables    in schema public from anon;
+revoke all on all functions in schema app    from public, anon;
+grant usage on schema app to authenticated;
+grant execute on all functions in schema app to authenticated; //para que tengas claro esta es la base de datos que estoy ocupando, ya tengo la parte de productos pero ahora lo que requiero es que se haga la parte de categoria y proveedores para que se puedan ingresar productos aunque ya esta esten lo archivos debo de crear categoria y proveedores, asi que ahora serian esas dos, y ya estas en el espacio de trabajo para que me crees los archivos que estoy pidiendo 

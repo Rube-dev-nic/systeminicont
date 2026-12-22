@@ -134,6 +134,14 @@ class _ProductosPageState extends ConsumerState<ProductosPage> {
                   value: '/productos/proveedores',
                   child: Text('Proveedores'),
                 ),
+                PopupMenuItem(
+                  value: '/productos/lista-precios',
+                  child: Text('Listas de precios'),
+                ),
+                PopupMenuItem(
+                  value: '/productos/codigos-barras',
+                  child: Text('Códigos de barras'),
+                ),
               ],
             ),
             IconButton(
